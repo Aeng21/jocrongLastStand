@@ -1,0 +1,213 @@
+================================================================================
+CATATAN BOS - Survival Arena Shooter
+Untuk meneliti: apakah tiap boss cocok / layak dipertahankan.
+Semua angka di bawah = tingkat NORMAL, kondisi game saat ini (config: autoload/game_config.gd).
+================================================================================
+
+CARA BACA
+- HP boss ditulis Normal. Easy = HP x0,65 dan damage x0,65. Hardcore = HP x1,30 dan damage x1,40.
+- Setelah wave 50 siklus boss mengulang dari Warden: HP x1,25 dan damage x1,15 tiap siklus.
+  Warden siklus berikutnya (wave 55 dst) punya 3 fase dan HP x1,8 tambahan.
+- Damage ditulis dalam persen nyawa pemain (nyawa pemain = 100%). Damage boss tidak naik per wave,
+  hanya ikut tingkat kesulitan dan siklus.
+- Warna tanda di atas kepala boss:  PINK = bisa diblok perisai | ORANYE = bisa diblok tapi memakan
+  meter 3x (lebih baik dash) | MERAH = tidak bisa diblok, harus dihindari (dash / lompat / pindah).
+- Fase naik rata sesuai jumlah fase (2 fase: 50%; 3 fase: 67% dan 33%; 4 fase: 75/50/25%;
+  5 fase: 80/60/40/20% HP). Damage tidak bisa melompati batas fase (burst tidak bisa skip fase).
+  Saat ganti fase boss kebal +-1,2 detik (muncul tulisan KEBAL) dan menjatuhkan 1 amunisi.
+- Setiap fase baru: serangan barunya keluar PERTAMA dengan tulisan "SERANGAN BARU!" dan lebih lambat
+  (windup x1,25). Serangan pembuka celah dijamin keluar paling lama tiap 5 serangan.
+- Pola serangan = "deck" acak: serangan yang sama tidak keluar lebih dari 2x beruntun.
+- Kalah 3x dari boss yang sama -> muncul petunjuk di layar game over.
+- Acuan DPS senjata (tanpa upgrade, semua peluru kena): handgun ~114 | TMP ~108 | shotgun ~120 (dekat)
+  | sniper ~69 (90 damage tiap 1,3 detik, tembus musuh). Pisau 60 damage, boss hanya x0,6 = 36
+  (x3 bila boss sedang terhuyung).
+
+ATURAN ANTI FREE-HIT (berlaku untuk boss yang ditandai di bawah)
+- Pemain berdiri di platform yang tidak terjangkau boss > 3 detik -> boss menandai platform itu
+  merah (tulisan "PLATFORM RETAK!") selama 1 detik, lalu platform runtuh 6 detik dan pemain jatuh.
+- Boss yang tertinggal di platform di atas pemain > 1,5 detik menjatuhkan diri ke lantai.
+- Duelist cukup kecil sehingga memanjat platform seperti kroco.
+- Tidak berlaku untuk: Matron dan Architect (terbang, mengikuti ketinggian pemain), serta Queen, Furnace,
+  Sovereign, Mirror (mereka membalas ke atas dengan peluru / area, jadi bukan free-hit).
+
+================================================================================
+WAVE 5 - WARDEN                                         HP 1.800  |  2 fase
+================================================================================
+Jenis        : Brute lapis baja, melawan di darat (besar: 44x78 px, tidak bisa memanjat).
+Serangan     :
+  - Swipe (PINK, damage 20)        tebasan dekat, bisa diblok.
+  - Slam (MERAH, damage 20)        gelombang tanah di lantai, dihindari dengan lompat / dash.
+                                   Fase 2: gelombang ke dua arah sekaligus.
+  - Charge (ORANYE, damage 25)     [mulai fase 2] menyeruduk lurus terus sampai menabrak dinding.
+  - Volley (PINK, damage 10 x5)    [mulai fase 2] kipas 5 peluru orb, bisa diblok.
+Cara mengalahkan:
+  - Titik lemah KEPALA (tembakan ke kepala = crit x1,5).
+  - Pembuka celah = CHARGE: begitu menabrak dinding ia terbuka 2,2 detik -> tembak kepalanya.
+  - Saat terhuyung (stagger) damage +25%.
+  - Jangan menunggu di platform: platform akan diruntuhkan (aturan anti free-hit).
+Catatan riset: boss pengantar; mengajarkan membaca warna tanda (pink/merah/oranye).
+
+================================================================================
+WAVE 10 - MATRON                                        HP 2.400  |  3 fase
+================================================================================
+Jenis        : Boss udara (terbang, mengikuti ketinggian pemain).
+Serangan     :
+  - Bombrun (MERAH, bom damage 15)   terbang menyapu arena sambil menjatuhkan bom karpet; terus bergerak / dash.
+  - Dive (PINK, damage 25)           menukik ke pemain, bisa diblok. PEMBUKA CELAH.
+  - Volley (PINK, damage 10)         [fase 2+] kipas bulu.
+  - Summon                           [fase 2+] memanggil drone terbang (fase 3 lebih sering).
+Cara mengalahkan:
+  - Setelah menukik ia mendarat dan TERBUKA 2 detik (damage +25%): serang kepala.
+  - Blok tukikan, hindari bom dengan terus bergerak, tembak drone dulu supaya tidak mengganggu.
+Catatan riset: satu-satunya boss yang menyerang dari udara; di luar celah mendarat ia sulit ditembak.
+
+================================================================================
+WAVE 15 - DUELIST                                       HP 2.600  |  3 fase
+================================================================================
+Jenis        : Pendekar anggar (22x46 px, cepat). Memanjat platform seperti kroco.
+Mekanik unik : GUARD 3 pip. Selama guard aktif damage hanya 10%.
+Serangan     :
+  - Thrust (PINK, damage 17)         tusukan maju.
+  - Combo (PINK, damage 12 per tebasan)  3 tebasan beruntun (fase 3: 5 tebasan), jeda antar tebasan 0,42 detik.
+  - Blink                            berkedip ke belakang pemain lalu menusuk.
+  - Clones                           [fase 2+] 2 klon palsu (HP 1).
+Cara mengalahkan:
+  - Angkat perisai TEPAT sebelum serangannya kena (BLOK SEMPURNA, jendela 0,15 detik): tiap blok sempurna memecah 1 pip.
+  - Guard habis = ia terhuyung 4 detik dan damage x1,5 -> habisi saat itu.
+  - Combo = pembuka celah (rangkaian blok sempurna).
+Catatan riset: boss yang paling bergantung pada keahlian blok; tanpa blok sempurna damage ke dia sangat kecil.
+
+================================================================================
+WAVE 20 - SWARM QUEEN                                   HP 3.200  |  3 fase
+================================================================================
+Jenis        : Raksasa statis (110x90 px), hampir tidak bergerak.
+Mekanik unik : 3 KANTUNG titik lemah di tubuhnya (90 HP tiap kantung). Tembakan ke badan hanya 12% damage.
+Serangan     :
+  - Acid (MERAH, damage 12)          lontaran asam, meninggalkan genangan (damage 7).
+  - Acid fan (MERAH)                 [fase 2+] asam menyebar 5 titik.
+  - Spawn                            melahirkan crawler.
+  - Whip (ORANYE, damage 18)         cambuk ekor jarak dekat, bisa diblok tapi berat.
+  - Scream                           [fase 3] jeritan memanggil gelombang crawler.
+Cara mengalahkan:
+  - Tembak kantung hijau: pecah = Queen terluka 160 damage, terhuyung 1,2 detik, dan melahirkan 2 crawler.
+  - Kantung tumbuh lagi setelah 9 detik.
+  - Naik ke platform untuk memutus kejaran crawler.
+Catatan riset: damage sejati hanya dari kantung (160 per pecah = 5% HP). Perlu ~20 kantung pecah untuk menamatkan.
+
+================================================================================
+WAVE 25 - COLOSSUS                                      HP 4.000  |  3 fase
+================================================================================
+Jenis        : Raksasa batu, lambat dan sangat besar (90x160 px). Menoleh lambat.
+Mekanik unik : Armor depan menahan 75% damage. MENGHANCURKAN platform.
+Serangan (semua tidak bisa diblok kecuali sweep):
+  - Sweep (ORANYE, damage 25)        sapuan lengan di tanah, bisa diblok (berat).
+  - Stomp (MERAH, damage 20)         gelombang tanah + menghancurkan platform terdekat pemain.
+  - Slam (MERAH, damage 28)          [fase 2+] kepalan ke posisi pemain (ada tanda di lantai).
+                                     Kepalan tersangkut 3 detik = PEMBUKA CELAH, damage x1,25.
+  - Rubble (MERAH, damage 15)        [fase 3] hujan batu dari langit.
+Cara mengalahkan:
+  - Dash / lompat ke BELAKANG-nya, tembak INTI merah di punggung (damage x1,5 dan tanpa armor).
+  - Setelah slam menancap, serang selama 3 detik.
+Catatan riset: boss "muter ke belakang". Sulit saat arena penuh kroco karena ia lambat tapi area serangannya luas.
+
+================================================================================
+WAVE 30 - FURNACE                                       HP 3.800  |  3 fase
+================================================================================
+Jenis        : Mesin api statis (70x100 px). Arena jadi medan bahaya.
+Mekanik unik : VENT. Biasanya damage hanya 35%; saat ventilasi biru terbuka damage x3.
+Serangan (semua MERAH, tidak ada yang bisa diblok):
+  - Lanes (damage 8)                 jalur api di lantai (tertanda dulu).
+  - Ball (damage 14)                 bola api yang meninggalkan genangan.
+  - Wall (damage 20)                 [fase 2+] dinding api setinggi 75 px melintasi arena.
+  - Meltdown                         [fase 3] seluruh lantai terbakar kecuali 3 celah aman.
+Cara mengalahkan:
+  - Tembak saat VENT BIRU terbuka (3 detik tiap 4-8 detik, makin sering di fase tinggi).
+  - Naik ke platform atas untuk menghindari dinding api / lantai terbakar.
+Catatan riset: kecepatan membunuh bergantung pada ketepatan waktu vent; di luar vent damage nyaris tak berarti.
+
+================================================================================
+WAVE 35 - WARDEN PRIME                                  HP 5.200  |  4 fase
+================================================================================
+Jenis        : Warden versi berat (50x86 px, tidak bisa memanjat). Memakai ulang gerakan Warden.
+Mekanik unik : ARMOR BERGANTIAN depan <-> belakang tiap 7 detik (fase tinggi lebih cepat).
+               Pelat emas menandai sisi berarmor (menahan 80%); sisi terbuka +30%.
+Serangan     :
+  - Swipe (PINK, damage 22)
+  - Slam (MERAH, damage 22)
+  - Charge (ORANYE, damage 28)       [fase 2+]
+  - Volley (PINK, damage 12)         [fase 2+]
+  - Quake (MERAH, damage 28)         [fase 3+] ledakan tanah bertanda.
+  - Leap (MERAH, damage 28)          melompat ke posisi pemain, gelombang tanah saat mendarat.
+Cara mengalahkan:
+  - Serang sisi yang TIDAK berpelat emas; baca ARMOR BERPINDAH dan pindah posisi.
+  - Charge menabrak dinding = terbuka.
+  - Jangan bertengger di platform (aturan anti free-hit).
+Catatan riset: Warden yang diperbesar; satu-satunya tambahan baru adalah armor bergantian.
+
+================================================================================
+WAVE 40 - SOVEREIGN                                     HP 4.600  |  3 fase
+================================================================================
+Jenis        : Penembak runduk (24x52 px), berkedip ke posisi lain, tidak berjalan.
+Serangan     :
+  - Laser (MERAH, damage 28)         garis merah mengikuti pemain lalu terkunci. Tiga jenis:
+                                       "head" setinggi kepala -> CROUCH,
+                                       "low" setinggi kaki -> LOMPAT,
+                                       "vert" garis tegak -> PINDAH. Dash menghindari semuanya.
+                                     Fase 2: 2 laser berurutan. Fase 3: 3 laser.
+  - Snipe (PINK, damage 20)          peluru cepat, bisa diblok.
+  - Blink                            berkedip ke posisi lain.
+  - Overcharge [fase 3]              mengisi 1,8 detik dan RENTAN (damage x2,5).
+Cara mengalahkan:
+  - Beri 300 damage saat overcharge untuk membatalkannya (ia terhuyung 2,5 detik);
+    kalau tidak, ia menembakkan head + low sekaligus (hanya dash yang menghindarinya).
+Catatan riset: duel jarak jauh; ujiannya membaca garis laser, bukan menembak.
+
+================================================================================
+WAVE 45 - MIRROR                                        HP 5.200  |  3 fase
+================================================================================
+Jenis        : Peniru (22x46 px). Menembak dengan senjata yang SEDANG kamu pegang.
+Serangan (semua peluru PINK, bisa diblok):
+  - Handgun  : tembakan terarah.
+  - TMP      : rentetan 6 peluru.
+  - Shotgun  : kipas 7 peluru (ia mendekat).
+  - Sniper   : peluru super cepat (ia menjauh), damage besar.
+  - Grenade (MERAH, damage 22)       [fase 2+] granat tiap serangan ke-4, harus menjauh.
+  Fase 3: menembak 1,5x lebih cepat.
+Cara mengalahkan:
+  - Blok sempurna 3x membuatnya TERBUKA 3 detik.
+  - Mengganti senjata membuatnya butuh ~1 detik menyesuaikan (jeda untuk menyerang).
+Catatan riset: boss yang mengajar pemain memakai semua senjata; HP besar tetapi damage per peluru kecil.
+
+================================================================================
+WAVE 50 - THE ARCHITECT (BOSS AKHIR)                    HP 8.500  |  5 fase
+================================================================================
+Jenis        : Entitas melayang (50x100 px). Arena berubah tiap fase.
+Mekanik unik : TITIK LEMAH bersinar dan berpindah tiap fase
+               (kepala -> inti dada -> orb kiri -> dasar -> orb berputar).
+               Di luar titik lemah damage hanya 40%, di titik lemah x3.
+Pola tiap fase:
+  F1: rain (hujan bom) + ring (cincin peluru, PINK).
+  F2: platform hancur + meltdown (lantai terbakar).
+  F3: lasers (laser MERAH, damage 28).
+  F4: quakes (deretan ledakan tanah, damage 30) + summon (memanggil musuh).
+  F5: semua pola, lebih cepat; platform dihancurkan berulang (40 detik).
+Cara mengalahkan:
+  - Tembak titik lemah yang bersinar. Peluru orb bisa diblok; laser, quake, hujan bom tidak
+    (dash, cari celah di lantai yang terbakar).
+Catatan riset: ujian terakhir; tuntutan akurasi (titik kecil yang berpindah) sambil menghindari arena bahaya.
+
+================================================================================
+RINGKASAN TABEL
+================================================================================
+Wave  Boss         HP Normal  Easy    Hardcore  Fase  Kunci kemenangan
+  5   Warden        1.800     1.170    2.340     2   kepala setelah charge menabrak dinding
+ 10   Matron        2.400     1.560    3.120     3   serang saat mendarat setelah menukik
+ 15   Duelist       2.600     1.690    3.380     3   blok sempurna memecah guard
+ 20   Queen         3.200     2.080    4.160     3   tembak kantung hijau
+ 25   Colossus      4.000     2.600    5.200     3   inti di punggung
+ 30   Furnace       3.800     2.470    4.940     3   tembak saat vent biru
+ 35   Warden Prime  5.200     3.380    6.760     4   sisi tanpa pelat emas
+ 40   Sovereign     4.600     2.990    5.980     3   batalkan overcharge (300 damage)
+ 45   Mirror        5.200     3.380    6.760     3   3x blok sempurna / ganti senjata
+ 50   Architect     8.500     5.525   11.050     5   titik lemah bersinar (x3)

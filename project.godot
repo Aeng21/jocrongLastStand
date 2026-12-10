@@ -1,0 +1,53 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[animation]
+
+compatibility/default_parent_skeleton_in_mesh_instance_3d=true
+
+[application]
+
+config/name="Jocrong: Last Stand"
+run/main_scene="res://scenes/ui/splash_intro.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+boot_splash/bg_color=Color(0.014, 0.013, 0.022, 1)
+boot_splash/show_image=false
+config/icon="res://assets/visuals/ui/icon.png"
+config/windows_native_icon="res://assets/visuals/ui/icon.ico"
+
+[autoload]
+
+GameConfig="*res://autoload/game_config.gd"
+InputSetup="*res://autoload/input_setup.gd"
+Settings="*res://autoload/settings.gd"
+Progress="*res://autoload/progress.gd"
+Balance="*res://autoload/balance.gd"
+Sfx="*res://autoload/sfx.gd"
+Fx="*res://autoload/fx.gd"
+Profiles="*res://autoload/profiles.gd"
+Stats="*res://autoload/stats.gd"
+
+[display]
+
+window/size/viewport_width=640
+window/size/viewport_height=360
+window/size/mode=3
+window/size/window_width_override=1280
+window/size/window_height_override=720
+window/stretch/mode="viewport"
+
+[rendering]
+
+textures/canvas_textures/default_texture_filter=0
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.014, 0.013, 0.022, 1)
+2d/snap/snap_2d_transforms_to_pixel=true
+2d/snap/snap_2d_vertices_to_pixel=true

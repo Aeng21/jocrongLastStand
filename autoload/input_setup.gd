@@ -1,0 +1,103 @@
+extends Node
+## Mendaftarkan input action lewat kode agar project.godot tetap bersih.
+## Nilai default ada di sini; pemain bisa mengubah tombol (lihat Settings.rebind) dan
+## mengembalikannya ke default (Settings.reset_bindings).
+
+const KEYS := {
+	"move_left": [KEY_A, KEY_LEFT],
+	"move_right": [KEY_D, KEY_RIGHT],
+	"jump": [KEY_W, KEY_UP],
+	"crouch": [KEY_S, KEY_DOWN],
+	"dash": [KEY_SHIFT, KEY_X],   # X alternatif (Shift 5x memicu Sticky Keys di Windows)
+	"reload": [KEY_R],
+	"weapon_1": [KEY_1],
+	"weapon_2": [KEY_2],
+	"weapon_3": [KEY_3],
+	"weapon_4": [KEY_4],
+	"item_heal": [KEY_Q],
+	"throw_grenade": [KEY_E],       # ketuk = lempar granat langsung ke kursor (dekat pedagang: E = dagang)
+	"grenade_swap": [KEY_F],        # ganti jenis granat (frag <-> flash)
+	"interact": [KEY_E],            # ketuk dekat pedagang = dagang
+	"weapon_wheel": [KEY_SPACE],    # tahan Spasi + geser mouse = ganti senjata (saat jeda, Spasi = mulai wave)
+	"next_wave": [KEY_SPACE],       # Spasi = mulai wave berikutnya (saat jeda)
+	"ulti": [KEY_V],                # aktifkan Mode Murka saat bar penuh
+	"bazooka": [KEY_G],             # angkat/simpan bazoka (klik kiri = tembak saat terangkat)
+	"pause": [KEY_ESCAPE],
+	"debug_hurt": [KEY_F1],
+	"debug_heal": [KEY_F2],
+	"debug_ammo": [KEY_K],
+}
+
+const MOUSE := {
+	"shoot": [MOUSE_BUTTON_LEFT],
+	"melee": [MOUSE_BUTTON_RIGHT],          # klik kanan = tebas pisau
+	"block": [MOUSE_BUTTON_RIGHT],          # klik kiri + kanan ditahan = perisai
+	"weapon_next": [MOUSE_BUTTON_WHEEL_UP],
+	"weapon_prev": [MOUSE_BUTTON_WHEEL_DOWN],
+}
+
+## Aksi yang boleh diubah pemain: [aksi, nama tampilan]. Urutan = urutan di menu.
+## Aksi yang berbagi tombol (lihat SHARED) digabung dalam 1 baris agar selalu sinkron & tidak bentrok.
+const REBINDABLE := [
+	["move_left", "Gerak kiri"],
+	["move_right", "Gerak kanan"],
+	["jump", "Lompat"],
+	["crouch", "Menunduk"],
+	["dash", "Dash"],
+	["shoot", "Tembak"],
+	["weapon_wheel", "Pilih senjata / Mulai wave"],
+	["weapon_1", "Shortcut senjata 1 (Handgun/TMP)"],
+	["weapon_2", "Shortcut senjata 2 (Shotgun/Sniper)"],
+	["weapon_3", "Shortcut senjata 3 (TMP)"],
+	["weapon_4", "Shortcut senjata 4 (Sniper)"],
+	["melee", "Pisau"],
+	["block", "Perisai"],
+	["reload", "Reload"],
+	["item_heal", "Heal"],
+	["interact", "Interaksi / Granat"],
+	["grenade_swap", "Ganti jenis granat"],
+	["ulti", "Mode Murka (ulti)"],
+	["bazooka", "Bazoka (angkat / simpan)"],
+]
+
+## Keterangan tetap (tidak bisa diubah) yang ditampilkan di menu tombol.
+const INFO_LINES := [
+	"Perisai bawaan = tahan Klik Kiri + Kanan; jika diubah di atas, cukup tekan 1 tombol pilihanmu",
+	"Pilih senjata / Mulai wave: tahan + geser mouse saat bertarung; tekan saat jeda untuk mulai wave",
+	"Interaksi / Granat: dekat pedagang = dagang, selain itu = lempar granat",
+	"S dua kali = turun dari platform   |   Roda mouse = ganti senjata",
+	"Mode Murka: Klik Kiri = tebas kipas tepat ke arah mouse; di udara + S + Klik Kiri = hantam tanah",
+	"Mode Murka: Klik Kanan = tarik rantai   |   Kiri + Kanan = putaran   |   Dash = dash tebas",
+	"Esc = jeda   |   F11 = layar penuh",
+]
+
+## Aksi yang boleh berbagi tombol yang sama (tidak saling menukar saat diubah).
+const SHARED := [["melee", "block"], ["throw_grenade", "interact"], ["weapon_wheel", "next_wave"]]
+## Pasangan aksi yang digabung jadi 1 baris di menu (selalu berubah bersamaan).
+const SYNCED := [["throw_grenade", "interact"], ["weapon_wheel", "next_wave"]]
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	var actions := {}
+	for a in KEYS:
+		actions[a] = true
+	for a in MOUSE:
+		actions[a] = true
+	for action in actions:
+		if not InputMap.has_action(action):
+			InputMap.add_action(action)
+		for ev in default_events(action):
+			InputMap.action_add_event(action, ev)
+
+## Event bawaan sebuah aksi (tombol keyboard dulu, lalu tombol mouse).
+func default_events(action: String) -> Array:
+	var out: Array = []
+	for key in KEYS.get(action, []):
+		var ev := InputEventKey.new()
+		ev.physical_keycode = key
+		out.append(ev)
+	for button in MOUSE.get(action, []):
+		var ev := InputEventMouseButton.new()
+		ev.button_index = button
+		out.append(ev)
+	return out

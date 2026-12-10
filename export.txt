@@ -1,0 +1,30 @@
+CARA EXPORT GAME JOCRONG: LAST STAND KE FILE .EXE (WINDOWS)
+==============================================================
+
+1. INSTALL EXPORT TEMPLATES (CUKUP SEKALI)
+   - Buka project di Godot Editor.
+   - Klik menu atas: Editor -> Manage Export Templates...
+   - Klik "Download and Install" -> tunggu sampai selesai -> Close.
+
+2. BUAT PRESET EXPORT WINDOWS
+   - Klik menu atas: Project -> Export...
+   - Klik "Add..." -> pilih "Windows Desktop".
+
+3. ATUR OPSI SUPAYA JADI 1 FILE .EXE + ADA IKON OMEGA-R
+   Di tab "Options" sebelah kanan:
+   - Binary Format -> centang "Embed PCK" (biar cuma jadi 1 file .exe tunggal, tanpa file .pck terpisah).
+   - Application -> Icon: pastikan terisi "res://assets/visuals/ui/icon.ico" (atau klik ikon folder lalu pilih file itu).
+   - Application -> Product Name: Jocrong: Last Stand
+   - Application -> File Version / Product Version: 2.0.1
+
+4. EXPORT JADI .EXE
+   - Klik tombol "Export Project..." di bawah.
+   - Pilih folder tujuan (disarankan buat folder baru di luar project, misal D:\Build\Jocrong\).
+   - Beri nama file: JocrongLastStand.exe
+   - Pastikan centang "Export With Debug" DIMATIKAN (untuk versi rilis).
+   - Klik Save -> selesai!
+
+5. CARA JALANKAN / BAGIKAN
+   - File JocrongLastStand.exe sudah bisa langsung di-double-click di PC Windows mana saja tanpa perlu install Godot.
+   - Catatan: kalau ikon .exe di File Explorer masih tampak default Godot, cukup ganti ikon lewat setting Godot Editor:
+     Editor -> Editor Settings -> Export -> Windows -> rcedit (arahkan ke rcedit-x64.exe dari GitHub electron/rcedit), lalu Export ulang.

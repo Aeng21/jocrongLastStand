@@ -1,0 +1,28 @@
+# Godot 4 cache & editor state (dibuat ulang otomatis oleh Godot)
+.godot/
+.import/
+
+# Kredensial export (password keystore, dll) - jangan pernah di-upload
+export_credentials.cfg
+
+# Hasil build / export
+/build/
+/export/
+/android/
+*.exe
+*.pck
+*.apk
+*.aab
+*.zip
+
+# Python
+__pycache__/
+*.pyc
+
+# File sementara & sistem
+*.tmp
+*.translation
+mono_crash.*.json
+.DS_Store
+Thumbs.db
+desktop.ini

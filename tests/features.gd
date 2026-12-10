@@ -1,0 +1,450 @@
+extends SceneTree
+## Tes fitur plan.md (F1-F4, F11, F13, F14). Jalankan:
+## Godot --headless --path . --script res://tests/features.gd
+## Profiles otomatis memakai folder user://test_profiles/ saat dijalankan dari skrip tes.
+
+var fails := 0
+var PG
+var PR
+var ST
+var arena
+var player
+var waves
+
+func check(name: String, cond: bool) -> void:
+	print(("PASS  " if cond else "FAIL  ") + name)
+	if not cond:
+		fails += 1
+
+func wait(t: float) -> void:
+	await create_timer(t).timeout
+
+func _initialize() -> void:
+	root.get_node("Settings").save_path = "user://test_settings.cfg"
+	PG = root.get_node("Progress")
+	PR = root.get_node("Profiles")
+	ST = root.get_node("Stats")
+	await process_frame
+	test_profiles()
+	await test_arena_stats()
+	await test_perks()
+	await test_boss_retry()
+	await test_practice()
+	await test_endless_state()
+	await test_bazooka()
+	await test_areas()
+	await test_tutorial()
+	DirAccess.remove_absolute("user://test_settings.cfg")
+	print("SELESAI FEATURES, gagal = %d" % fails)
+	quit(1 if fails > 0 else 0)
+
+# ---------------------------------------------------------------- F1
+func test_profiles() -> void:
+	print("--- profil ---")
+	check("mode tes: folder profil terpisah", PR.test_mode and PR.root_dir.begins_with("user://test_profiles"))
+	check("profil tes otomatis ada & aktif", PR.has_active() and PR.active_name() == "Tes")
+	check("checkpoint per profil", String(PG.save_path).begins_with("user://test_profiles/"))
+	check("nama kosong ditolak", PR.name_error("   ") != "")
+	check("nama terlalu panjang ditolak", PR.name_error("abcdefghijklm") != "")
+	check("karakter aneh ditolak", PR.name_error("a/b") != "")
+	check("nama sama (beda huruf besar) ditolak", PR.name_error("tes") != "")
+	var tes_id: String = PR.active_id
+	var id2: String = PR.create("Teman")
+	check("buat profil kedua & otomatis aktif", id2 != "" and PR.active_id == id2)
+	# progres profil 1 tidak terganggu profil 2
+	PR.select(tes_id)
+	PG.new_game("normal")
+	PG.money = 777
+	PG._write({"next_wave": 21, "money": 777, "difficulty": "normal"})
+	PR.select(id2)
+	check("profil 2 tidak melihat checkpoint profil 1", not PG.has_checkpoint())
+	PR.select(tes_id)
+	check("profil 1 tetap di wave 21", PG.checkpoint_wave() == 21)
+	check("peek wave profil lain", PR.peek_campaign_wave(tes_id) == 21)
+	check("ganti nama", PR.rename(id2, "Kawan") and PR.profiles[PR.find(id2)].name == "Kawan")
+	check("hapus profil", PR.delete(id2) and PR.find(id2) < 0)
+	check("profil aktif tetap profil 1", PR.active_id == tes_id)
+	PG.delete_checkpoint()
+	# maksimal 8 profil
+	var made: Array = []
+	for i in 10:
+		var id: String = PR.create("P%d" % i)
+		if id != "":
+			made.append(id)
+	check("maksimal 8 profil", PR.profiles.size() == PR.MAX_PROFILES)
+	for id in made:
+		PR.delete(id)
+	PR.select(tes_id)
+	# kostum terkunci tidak bisa dipakai
+	var st = root.get_node("Settings")
+	st.set_player_skin("emas")
+	check("kostum terkunci (Ayam Emas) tidak bisa dipilih", st.player_skin != "emas")
+	PR.data.bosses["duelist"] = {"wins": 1}
+	st.set_player_skin("zoro")
+	check("kalahkan Duelist membuka Joroh", st.player_skin == "zoro" and String(PR.data.skin) == "zoro")
+	st.set_player_skin("chicken")
+	PR.data.bosses.erase("duelist")
+
+# ---------------------------------------------------------------- F2 + F6
+func _load_arena() -> void:
+	if arena and is_instance_valid(arena):
+		arena.queue_free()
+		await process_frame
+	paused = false
+	arena = load("res://scenes/arena/arena.tscn").instantiate()
+	root.add_child(arena)
+	await physics_frame
+	await physics_frame
+	player = arena.get_node("Player")
+	waves = arena.waves
+
+func _spawn(id: String, x: float):
+	var e = waves.SCRIPTS[id].new()
+	arena.add_child(e)
+	e.global_position = Vector2(x, 316)
+	return e
+
+func test_arena_stats() -> void:
+	print("--- statistik & achievement ---")
+	PG.new_game("normal")
+	await _load_arena()
+	var k0: float = ST.get_stat("kills")
+	waves.wave = 0
+	waves.start_next_wave()
+	var e = _spawn("basic", 400)
+	e.died.connect(waves._on_died)
+	waves.alive += 1
+	await physics_frame
+	e.take_hit(9999.0, Vector2.RIGHT, 0.0, Vector2(400, 316 - 44 + 2))
+	await physics_frame
+	check("kill tercatat", ST.get_stat("kills") >= k0 + 1)
+	check("headshot tercatat", ST.get_stat("headshots") >= 1)
+	check("kill run tercatat", int(PG.run.kills) >= 1)
+	# blok sempurna 10x dalam 1 wave -> achievement
+	for i in 10:
+		ST.on_block(true)
+	check("achievement Tangan Dingin (10 blok sempurna/wave)", PR.has_achievement("cold_hands"))
+	check("toast achievement muncul", ST._toast._queue.size() > 0 or ST._toast.current_text() != "")
+	var prog: Array = ST.achievement_progress("living_wall")
+	check("bar kemajuan achievement penghitung", float(prog[0]) > 0.0 and String(prog[1]).contains("/200"))
+	# dev mode tidak mencatat
+	PG.dev_mode = true
+	var b0: float = ST.get_stat("blocks")
+	ST.on_block(false)
+	check("Mode Develop tidak mencatat statistik", ST.get_stat("blocks") == b0)
+	PG.dev_mode = false
+	ST.flush()
+	var disk: Dictionary = PR._read_json(PR.dir_of(PR.active_id) + "profile.json")
+	check("statistik tersimpan ke disk", float(disk.get("stats", {}).get("kills", 0)) >= 1.0)
+
+# ---------------------------------------------------------------- F4
+func test_perks() -> void:
+	print("--- perk ---")
+	PG.new_game("normal")
+	var offer: Array = PG.roll_perk_offer(5)
+	check("3 kartu ditawarkan", offer.size() == 3 and PG.perk_pending)
+	var ok := true
+	for id in offer:
+		if int(GameConfig.PERKS[id].min_wave) > 5:
+			ok = false
+	check("hanya perk yang boleh muncul di wave 5", ok)
+	check("perk di luar tawaran ditolak", not PG.choose_perk("not_a_perk"))
+	check("pilih perk", PG.choose_perk(String(offer[0])) and PG.has_perk(String(offer[0])) and not PG.perk_pending)
+	var offer2: Array = PG.roll_perk_offer(50)
+	check("perk yang dimiliki tidak ditawarkan lagi", not offer2.has(offer[0]))
+	# tawaran tersimpan di checkpoint -> keluar-masuk tidak mengacak ulang
+	await _load_arena()
+	PG.save_checkpoint(11, player)
+	var saved: Array = PG.perk_offer.duplicate()
+	PG.continue_game()
+	check("tawaran perk tersimpan & dipulihkan", PG.perk_offer == saved and PG.perk_pending)
+	PG.perk_offer = []
+	PG.perk_pending = false
+	# efek perk
+	PG.perks = ["deep_pockets", "swift_dash", "discount", "eagle_eye"]
+	check("Kantong Tebal: kapasitas heal 4", player.inventory.capacity("heal") == 4)
+	var bal = root.get_node("Balance")
+	var base_price := int(round(bal.price(100.0, bal.current_wave())))
+	check("Langganan: harga heal -10%", PG.item_price("heal") < base_price)
+	check("Mata Elang: crit sniper +0,4", is_equal_approx(float(PG.effective("sniper").crit_mult), 2.9))
+	PG.perks = ["second_wind"]
+	player.second_wind_used = false
+	player.health.current = 10.0
+	player.health._invuln_left = 0.0
+	player.dashing = false
+	player.shield_up = false
+	player.receive_attack(50.0, null, false)
+	check("Napas Kedua: serangan mematikan menyisakan 1% HP", not player.health.dead and player.health.current > 0.0)
+	PG.perks = ["parry_reload"]
+	var w = player.weapons
+	w.mags["handgun"] = 3
+	w.switch_to(w.ids.find("handgun"))
+	player._raise_t = 0.0
+	player.shield_up = true
+	player._block(10.0, null)
+	check("Tangkis Isi: blok sempurna +1 peluru", int(w.mags["handgun"]) == 4)
+	player.shield_up = false
+	PG.perks = []
+	PG.delete_checkpoint()
+	# layar perk hanya muncul bila boss benar-benar kalah
+	PG.new_game("normal")
+	await _load_arena()
+	waves.wave = 4
+	waves.start_next_wave()
+	for en in get_nodes_in_group("enemies"):
+		en.queue_free()
+	waves.queue.clear()
+	await physics_frame
+	waves.alive = 0
+	await physics_frame
+	await physics_frame
+	check("wave boss selesai tanpa boss kalah: tidak ada perk", not PG.perk_pending)
+	PG.delete_checkpoint()
+
+# ---------------------------------------------------------------- F13
+func test_boss_retry() -> void:
+	print("--- coba lagi boss ---")
+	PG.new_game("normal")
+	PG.delete_checkpoint()
+	await _load_arena()
+	PG.money = 1234
+	player.inventory.items["heal"] = 2
+	waves.wave = 4
+	waves.start_next_wave()   # wave 5 = boss
+	await physics_frame
+	check("checkpoint boss tersimpan saat wave boss mulai", PG.has_boss_checkpoint() and PG.boss_checkpoint_wave() == 5)
+	PG.money = 5
+	player.health.take_damage(1000.0)
+	await wait(1.6)
+	var go = get_first_node_in_group("_none")
+	for n in arena.get_children():
+		if n.name == "GameOver":
+			go = n
+	check("game over muncul", go != null)
+	var rb = go.find_child("RetryBoss", true, false) if go else null
+	check("tombol 'Coba lagi boss' ada saat mati di wave boss", rb != null)
+	check("muat checkpoint boss", PG.load_boss_checkpoint() and PG.start_wave == 5 and PG.money == 1234 and PG.retry_boss)
+	check("item dipulihkan dari snapshot boss", int(PG.snapshot.items.heal) == 2)
+	check("hitungan lanjut bertambah", int(PG.run.continues) >= 1)
+	paused = false
+	await _load_arena()
+	check("arena coba-lagi: merchant tutup", not arena.merchant.is_open)
+	check("arena coba-lagi: siap di wave boss", waves.wave == 4 and waves.phase == "intermission")
+	# mati di wave biasa: tidak ada tombol coba lagi boss
+	waves.wave = 6
+	waves.start_next_wave()
+	player.health.take_damage(1000.0)
+	await wait(1.6)
+	go = null
+	for n in arena.get_children():
+		if n.name == "GameOver":
+			go = n
+	check("mati di wave biasa: tidak ada 'Coba lagi boss'", go != null and go.find_child("RetryBoss", true, false) == null)
+	paused = false
+	PG.delete_checkpoint()
+
+# ---------------------------------------------------------------- F14
+func test_practice() -> void:
+	print("--- latihan boss ---")
+	PG.new_game("normal")
+	PG.money = 999
+	PG._write({"next_wave": 16, "money": 999, "difficulty": "normal"})
+	PG.start_practice("matron", "hard")
+	check("practice: wave boss Matron = 10", PG.start_wave == 10 and PG.mode == "practice")
+	check("practice: perlengkapan standar (upgrade ±0,69 x 10/50)", PG.level("handgun", "damage") == int(round(8 * 0.69 * 10.0 / 50.0)))
+	await _load_arena()
+	await wait(2.0)
+	check("practice: wave boss mulai otomatis", waves.wave == 10 and waves.boss_alive)
+	check("practice: merchant tutup", not arena.merchant.is_open)
+	var full := true
+	for id in player.weapons.ids:
+		if int(player.weapons.reserves[id]) != int(PG.effective(id).max_reserve):
+			full = false
+	check("practice: amunisi penuh", full)
+	PG.save_checkpoint(99, player)
+	check("practice tidak menulis checkpoint kampanye", PG.checkpoint_wave() == 16)
+	# menang -> hasil latihan + rekor waktu
+	var boss = null
+	for en in get_nodes_in_group("enemies"):
+		if en.is_boss:
+			boss = en
+	for en in get_nodes_in_group("enemies"):
+		if not en.is_boss:
+			en.queue_free()
+	boss.health.take_damage(boss.health.current + 10.0)
+	await wait(2.8)
+	var go = null
+	for n in arena.get_children():
+		if n.name == "GameOver":
+			go = n
+	check("practice menang: layar hasil", go != null and go.practice_win)
+	check("practice menang: boss tercatat menang", PR.boss_defeated("matron"))
+	paused = false
+	PG.new_game("normal")
+	PG.delete_checkpoint()
+
+func test_endless_state() -> void:
+	print("--- endless (simpanan) ---")
+	PG.new_endless("hard")
+	check("endless: uang awal", PG.money == int(GameConfig.ENDLESS.start_money) and PG.mode == "endless")
+	await _load_arena()
+	check("endless: merchant buka", arena.merchant.is_open)
+	PG.endless_score = 4321
+	PG.save_endless(7, player)
+	check("endless: simpanan ada", PG.has_endless_save())
+	PG.new_game("normal")
+	check("endless: lanjutkan run", PG.continue_endless() and PG.start_wave == 7 and PG.endless_score == 4321 and PG.difficulty == "hard")
+	var b1: String = waves._endless_boss()
+	var seen := {b1: true}
+	for i in 9:
+		seen[waves._endless_boss()] = true
+	check("endless: 10 boss acak tanpa berulang", seen.size() == 10)
+	PG.delete_endless()
+	check("endless: simpanan terhapus", not PG.has_endless_save())
+	PG.new_game("normal")
+	paused = false
+	arena.queue_free()
+	await process_frame
+
+# ---------------------------------------------------------------- F5
+func test_bazooka() -> void:
+	print("--- bazoka ---")
+	PG.new_game("normal")
+	await _load_arena()
+	waves.wave = 5
+	check("bazoka belum dijual sebelum Matron kalah (wave 6)", not PG.bazooka_for_sale())
+	waves.wave = 10
+	check("bazoka dijual mulai jeda sebelum wave 11", PG.bazooka_for_sale())
+	PG.money = 100000
+	var price: int = PG.bazooka_price()
+	check("harga bazoka ikut inflasi (wave 10 > harga dasar)", price > int(GameConfig.BAZOOKA.price))
+	check("beli bazoka", PG.buy_bazooka() and PG.bazooka == 1 and PG.money == 100000 - price)
+	check("maks bawa 1 / 1x per jeda", not PG.buy_bazooka())
+	check("achievement Jangan Menatapnya", PR.has_achievement("dont_stare"))
+	# kena langsung: boss mati seketika menembus gerbang fase
+	var R = load("res://scripts/projectiles/rocket.gd")
+	var b = _spawn("warden", 700)
+	b.max_phase = 3
+	b.died.connect(waves._on_died)
+	waves.alive += 1
+	await physics_frame
+	R.direct_hit(b)
+	await physics_frame
+	check("bazoka: Warden mati seketika", b.dead and b.get_meta("bazooka_kill", false))
+	# Architect: 1 fase hancur, bukan mati
+	var a = _spawn("architect", 900)
+	a.max_phase = 5
+	await physics_frame
+	R.direct_hit(a)
+	await physics_frame
+	check("bazoka: Architect tidak mati, fase naik", not a.dead and a.phase == 2)
+	a.queue_free()
+	# ledakan: kroco di sekitar mati walau berzirah
+	var k = _spawn("armored", 400)
+	var k2 = _spawn("shield", 430)
+	await physics_frame
+	var rk = R.new()
+	arena.add_child(rk)
+	rk.global_position = Vector2(415, 300)
+	rk.explode(Vector2(415, 300), null)
+	await physics_frame
+	check("bazoka: ledakan membunuh kroco berzirah/perisai", k.dead and k2.dead)
+	# alur pemain: angkat, tunggu, tembak
+	for en in get_nodes_in_group("enemies"):
+		en.queue_free()
+	await physics_frame
+	PG.bazooka = 1
+	player.health.dead = false
+	player.health.current = 100.0
+	player.bazooka.aiming = true
+	player.bazooka.aim_t = 0.0
+	check("bazoka: belum siap sebelum 0,6 dtk", not player.bazooka.ready_to_fire())
+	check("bazoka: menahan tembakan senjata saat membidik", player.attack_blocked())
+	player.bazooka.aim_t = 0.7
+	var n0: int = arena.get_children().filter(func(n): return n.get_script() == R).size()
+	player.bazooka.fire()
+	var n1: int = arena.get_children().filter(func(n): return n.get_script() == R).size()
+	check("bazoka: roket diluncurkan & stok berkurang", n1 == n0 + 1 and PG.bazooka == 0 and not player.bazooka.aiming)
+	# Ganti senjata (1-4 / scroll / drag wheel) otomatis melepas bazoka tanpa harus menekan G lagi
+	PG.bazooka = 1
+	player.weapons.switch_to(0)
+	player.bazooka.aiming = true
+	player.weapons.switch_to(1)
+	check("bazoka: ganti senjata lain langsung lepas bazoka", not player.bazooka.aiming and player.weapons.index == 1)
+	player.bazooka.aiming = true
+	player.weapons.switch_to(1)
+	check("bazoka: pilih senjata aktif lagi tetap lepas bazoka", not player.bazooka.aiming and player.weapons.index == 1)
+	player.bazooka.aiming = true
+	player.apply_weapon_wheel_drag(Vector2(0.0, -30.0))
+	var set_node := root.get_node("/root/Settings")
+	check("bazoka: drag roda senjata langsung lepas bazoka", not player.bazooka.aiming and player.weapons.current_id() == String(set_node.slots[0]))
+	PG.new_game("normal", ["bazooka_unlimited"])
+	check("mutator: bazoka tak terbatas", PG.has_bazooka())
+	PG.new_game("normal")
+	paused = false
+
+# ---------------------------------------------------------------- F10
+func test_areas() -> void:
+	print("--- area & waktu ---")
+	var AP = load("res://scripts/arena/area_profile.gd")
+	PG.new_game("normal")
+	check("waktu: wave 1 siang, 5 senja, 7 malam, 10 badai",
+		AP.time_id(1) == "siang" and AP.time_id(5) == "senja" and AP.time_id(7) == "malam" and AP.time_id(10) == "badai")
+	check("area: wave 1-10 kota, 11 pasar, 45 markas, 51 kota lagi",
+		AP.area(1).id == "kota" and AP.area(11).id == "pasar" and AP.area(45).id == "markas" and AP.area(51).id == "kota")
+	var ok := true
+	for k in GameConfig.TIME_OF_DAY:
+		var c: Color = AP.safe_ambient(GameConfig.TIME_OF_DAY[k].ambient)
+		if c.r < 0.6 or c.g < 0.6 or c.b < 0.6:
+			ok = false
+	check("ambient tidak pernah di bawah 0,60 (tanda serangan terbaca)", ok)
+	PG.start_wave = 11
+	await _load_arena()
+	check("arena mulai di area Pasar Malam saat lanjut wave 11", arena.area_id == "pasar" and arena.area_props.area_id == "pasar")
+	check("siang: hujan mati", arena.atmosphere.rain_k == 0.0 and not arena.atmosphere.storm)
+	waves.wave = 18
+	arena.update_area_time(true)
+	check("wave 19 (badai): hujan & petir", arena.atmosphere.rain_k == 1.0 and arena.atmosphere.storm)
+	PG.start_wave = 1
+	PG.new_game("normal")
+	paused = false
+
+# ---------------------------------------------------------------- F8
+func test_tutorial() -> void:
+	print("--- tutorial ---")
+	PG.new_game("normal")
+	PG.start_tutorial(false)
+	await _load_arena()
+	await physics_frame
+	var tut = arena.get_node_or_null("Tutorial")
+	check("tutorial aktif di arena", tut != null and tut.step == 0)
+	check("tutorial: 14 langkah", tut.steps().size() == 14)
+	check("tutorial: wave tidak bisa dimulai", not waves.auto_start_enabled)
+	# pemain tidak bisa mati
+	player.health.current = 5.0
+	player.health._invuln_left = 0.0
+	player.receive_attack(500.0, null, false)
+	check("tutorial: pemain tidak bisa mati", not player.health.dead and player.health.current >= 1.0)
+	# selesaikan semua langkah lewat kejadian
+	var ST2 = root.get_node("Stats")
+	for i in tut.steps().size():
+		var s: Dictionary = tut.steps()[i]
+		tut.start_step(i)
+		for g in s.goals:
+			for n in int(s.goals[g]):
+				tut._on_event(g)
+		check("tutorial langkah %d selesai lewat syaratnya (%s)" % [i + 1, s.title], tut.step == -1)
+	var t2 = arena.get_node("Tutorial")
+	t2.done = true
+	PG.mode = "tutorial"
+	t2._clear_spawned()
+	check("tutorial: statistik tidak dicatat saat tutorial", not ST2.enabled())
+	PG.mode = "campaign"
+	PR.data["tutorial_done"] = true
+	ST2.unlock("tutorial")
+	check("achievement Langkah Pertama", PR.has_achievement("tutorial"))
+	PG.new_game("normal")
+	paused = false
+	arena.queue_free()
+	arena = null
+	await process_frame

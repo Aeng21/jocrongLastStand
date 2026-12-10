@@ -1,0 +1,711 @@
+extends CharacterBody2D
+## Pemain: lari, lompat, menunduk, dash (kebal singkat), perisai, pisau, item, granat.
+
+signal died
+signal grenade_changed
+
+const GRENADE := preload("res://scripts/projectiles/grenade.gd")
+const FURY := preload("res://scripts/player/fury.gd")
+const FURY_VISUAL := preload("res://scripts/player/fury_visual.gd")
+const EMBER_TRAIL := preload("res://scripts/effects/ember_trail.gd")
+const BAZOOKA := preload("res://scripts/player/bazooka.gd")
+const BAZOOKA_VISUAL := preload("res://scripts/player/bazooka_visual.gd")
+
+@onready var shape_node: CollisionShape2D = $CollisionShape2D
+@onready var visual: Node2D = $Visual
+@onready var health: HealthComponent = $Health
+@onready var camera: Camera2D = $Camera2D
+@onready var weapons = $Weapons
+@onready var inventory = $Inventory
+
+var cfg: Dictionary
+var facing := 1
+var crouching := false
+var dashing := false
+var dash_dir := 1
+var aim_angle := 0.0
+var shield_meter := 100.0
+var shield_up := false
+var shield_lock := 0.0       # >0: perisai pecah, tidak bisa dipakai
+var stun_t := 0.0            # >0: terhuyung (perisai pecah)
+var block_flash := 0.0
+var _raise_t := 0.0
+var _regen_delay := 0.0
+var weapon_wheel_open := false
+var weapon_wheel_origin := Vector2(320.0, 180.0)
+var weapon_wheel_press_pos := Vector2.ZERO
+var weapon_wheel_drag := Vector2.ZERO
+var weapon_wheel_dir := -1   # -1=netral, 0=Atas, 1=Bawah, 2=Kanan, 3=Kiri
+var weapon_wheel_t := 0.0
+var grenade_type := "frag"
+var _throw_cd := 0.0
+var _melee_cd := 0.0
+var _knife_t := -1.0   # >= 0: animasi ayunan pisau sedang berjalan (0..0.2 detik)
+var last_pickup_text := ""
+var _dash_left := 0.0
+var _dash_cd := 0.0
+var _coyote := 0.0
+var _jump_buffer := 0.0
+var _shake := 0.0
+var _drop_left := 0.0
+var _last_crouch_press := -10.0
+var _shape: RectangleShape2D
+var acid_coat_left := 0.0
+var acid_coat_max := 4.0
+var acid_coat_color := Color("8fd13a")
+var fury: Node   # Mode Murka (ulti), lihat fury.gd
+var hurt_blink := 0.0   # >0: tubuh berkedip karena BARU kena damage (bukan sekadar kebal dari dev mode)
+var second_wind_used := false   # perk Napas Kedua: sudah terpakai di wave ini
+var bazooka: Node   # F5, lihat bazooka.gd
+var _bazooka_input_frame := -1   # frame fisika saat tombol dipakai bazoka (cegah tembak/pisau ganda)
+var _since_hurt_t := 99.0        # detik sejak terakhir kena damage (untuk regen Perisai Dewa)
+
+func _is_pitik() -> bool:
+	return Progress.has_mutator("baby_chick")
+
+func _body_w() -> float:
+	return 14.0 if _is_pitik() else float(cfg.width)
+
+func _stand_h() -> float:
+	return 30.0 if _is_pitik() else float(cfg.stand_height)
+
+func _crouch_h() -> float:
+	return 19.0 if _is_pitik() else float(cfg.crouch_height)
+
+func _speed_mult() -> float:
+	return float(Progress.mutator_cfg().pitik_speed_mult) if _is_pitik() else 1.0
+
+func _dash_cd_val() -> float:
+	var cd := float(GameConfig.PERKS.swift_dash.value) if Progress.has_perk("swift_dash") else float(cfg.dash_cooldown)
+	if _is_pitik():
+		cd = minf(cd, float(Progress.mutator_cfg().pitik_dash_cd))
+	return cd
+
+func _ready() -> void:
+	cfg = GameConfig.PLAYER
+	_shape = shape_node.shape.duplicate()
+	shape_node.shape = _shape
+	_set_height(cfg.stand_height)
+	health.max_health = cfg.max_health
+	health.current = cfg.max_health
+	health.invulnerability_time = cfg.hurt_invulnerability
+	health.died.connect(func(): died.emit())
+	health.damaged.connect(func(_a): hurt_blink = float(cfg.hurt_invulnerability))
+	shield_meter = float(Progress.shield_stats().max)
+	var marker := Node2D.new()
+	marker.set_script(preload("res://scripts/player/grenade_marker.gd"))
+	marker.player = self
+	add_child(marker)
+	_set_height(_stand_h())
+	fury = FURY.new()
+	fury.name = "Fury"
+	add_child(fury)
+	fury.setup(self)
+	var fv := Node2D.new()
+	fv.set_script(FURY_VISUAL)
+	fv.name = "FuryVisual"
+	fv.player = self
+	add_child(fv)
+	bazooka = BAZOOKA.new()
+	bazooka.name = "Bazooka"
+	add_child(bazooka)
+	bazooka.setup(self)
+	var bv := Node2D.new()
+	bv.set_script(BAZOOKA_VISUAL)
+	bv.name = "BazookaVisual"
+	bv.player = self
+	add_child(bv)
+
+func _physics_process(delta: float) -> void:
+	_update_shake(delta)
+	if health.dead:
+		acid_coat_left = 0.0
+		if fury.is_on():
+			fury.reset()
+		weapon_wheel_open = false
+		weapon_wheel_dir = -1
+		velocity.x = move_toward(velocity.x, 0.0, 800.0 * delta)
+		velocity.y += cfg.gravity * delta
+		move_and_slide()
+		visual.sync_state(self)
+		return
+
+	if _knife_t >= 0.0:
+		_knife_t += delta
+		if _knife_t > 0.2:
+			_knife_t = -1.0
+	_dash_cd = maxf(_dash_cd - delta, 0.0)
+	_throw_cd = maxf(_throw_cd - delta, 0.0)
+	_melee_cd = maxf(_melee_cd - delta, 0.0)
+	shield_lock = maxf(shield_lock - delta, 0.0)
+	block_flash = maxf(block_flash - delta, 0.0)
+	acid_coat_left = maxf(acid_coat_left - delta, 0.0)
+	fury.tick(delta)
+	hurt_blink = maxf(hurt_blink - delta, 0.0)
+	_since_hurt_t += delta
+	if Progress.has_mutator("god_shield") and not health.dead and health.current < health.max_health:
+		var mc := Progress.mutator_cfg()
+		if _since_hurt_t >= float(mc.hp_regen_delay):
+			health.heal(float(mc.hp_regen) * delta)
+	if fury.is_activating():   # ganti kostum: diam di tempat, kebal total
+		_halt(delta)
+		return
+	if stun_t > 0.0:   # perisai pecah: terhuyung, tidak bisa beraksi
+		bazooka.cancel()
+		stun_t -= delta
+		shield_up = false
+		weapon_wheel_open = false
+		weapon_wheel_dir = -1
+		velocity.x = move_toward(velocity.x, 0.0, 600.0 * delta)
+		velocity.y += cfg.gravity * delta
+		move_and_slide()
+		visual.sync_state(self)
+		return
+	if _drop_left > 0.0:
+		_drop_left -= delta
+		if _drop_left <= 0.0:
+			collision_mask = 17   # platform solid lagi
+
+	var dir := Input.get_axis("move_left", "move_right")
+	if not weapon_wheel_open:
+		var mouse := get_global_mouse_position()
+		aim_angle = (mouse - get_muzzle_position()).angle()
+		if not dashing:
+			facing = 1 if mouse.x >= global_position.x else -1
+
+	if Input.is_action_just_pressed("crouch"):   # tekan S dua kali cepat = turun menembus platform
+		var now := Time.get_ticks_msec() / 1000.0
+		if now - _last_crouch_press < 0.3 and is_on_floor() and not dashing:
+			_start_drop()
+		_last_crouch_press = now
+	_update_crouch()
+	_try_start_dash(dir)
+	if Input.is_action_just_pressed("ulti") and fury.try_activate():
+		shield_up = false
+		bazooka.cancel()
+		weapons.cancel_reload()
+		_halt(delta)
+		return
+	if fury.is_on():   # Mode Murka: pedang berantai menggantikan senjata api, perisai, pisau, granat
+		shield_up = false
+		weapon_wheel_open = false
+		weapon_wheel_dir = -1
+		_handle_items()
+		fury.handle_attacks()
+	else:
+		var was_aiming: bool = bazooka.aiming
+		bazooka.tick(delta)
+		if bazooka.aiming or was_aiming or Input.is_action_just_pressed("bazooka"):
+			# bazoka terangkat / baru ditembak / baru dibatalkan: klik ini milik bazoka
+			_bazooka_input_frame = Engine.get_physics_frames()
+			shield_up = false
+			if bazooka.aiming and not Input.is_action_just_pressed("bazooka"):
+				_handle_weapon_wheel(delta)
+			else:
+				weapon_wheel_open = false
+			_handle_items()
+		else:
+			_handle_shield(delta)
+			_handle_weapon_wheel(delta)
+			_handle_items()
+			_handle_grenade()
+			_handle_melee_input()
+
+	if fury.slamming:   # hantam tanah: meluncur lurus ke bawah sampai menyentuh lantai
+		dashing = false
+		velocity = Vector2(0.0, fury.slam_speed())
+		move_and_slide()
+		if is_on_floor():
+			fury.slam_land()
+		visual.sync_state(self)
+		return
+
+	if dashing:
+		_dash_left -= delta
+		velocity = Vector2(dash_dir * cfg.dash_speed, 0.0)
+		if fury.dash_slash_t >= 0.0:
+			fury.dash_slash_step()
+		if _dash_left <= 0.0:
+			dashing = false
+			velocity.x = dash_dir * cfg.move_speed * _speed_mult()
+	else:
+		var sm := _speed_mult()
+		var target: float = 0.0 if crouching else dir * cfg.move_speed * sm * fury.move_mult() * bazooka.move_mult()
+		if shield_up:
+			target *= float(cfg.shield_move_mult)
+		var accel: float = (cfg.ground_accel if is_on_floor() else cfg.air_accel) * sm
+		velocity.x = move_toward(velocity.x, target, accel * delta)
+		velocity.y += cfg.gravity * delta
+		_handle_jump(delta)
+
+	move_and_slide()
+	_update_debug()
+	visual.sync_state(self)
+
+## Berhenti di tempat (gravitasi tetap jalan) lalu sinkron visual.
+func _halt(delta: float) -> void:
+	velocity.x = move_toward(velocity.x, 0.0, 900.0 * delta)
+	velocity.y += cfg.gravity * delta
+	move_and_slide()
+	visual.sync_state(self)
+
+func _handle_jump(delta: float) -> void:
+	# S + Lompat = turun menembus platform
+	if Input.is_action_just_pressed("jump") and Input.is_action_pressed("crouch") and is_on_floor():
+		_start_drop()
+		_jump_buffer = 0.0
+		return
+	_coyote = cfg.coyote_time if is_on_floor() else _coyote - delta
+	_jump_buffer = cfg.jump_buffer if Input.is_action_just_pressed("jump") else _jump_buffer - delta
+	if _jump_buffer > 0.0 and _coyote > 0.0 and not crouching:
+		velocity.y = cfg.jump_velocity
+		_jump_buffer = 0.0
+		_coyote = 0.0
+		Sfx.play("jump", -10.0)
+	if Input.is_action_just_released("jump") and velocity.y < 0.0:
+		velocity.y *= cfg.jump_cut
+
+func _start_drop() -> void:
+	_drop_left = 0.25
+	collision_mask = 1   # platform tidak solid sesaat
+
+func _try_start_dash(dir: float) -> void:
+	if dashing or _dash_cd > 0.0 or not Input.is_action_just_pressed("dash"):
+		return
+	if crouching and not _can_stand():
+		return
+	crouching = false
+	_set_height(_stand_h())
+	dashing = true
+	dash_dir = int(signf(dir)) if dir != 0.0 else facing
+	facing = dash_dir
+	_dash_cd = _dash_cd_val()
+	if Progress.has_perk("ember_dash"):
+		var trail: Node2D = EMBER_TRAIL.new()
+		get_parent().add_child(trail)
+		trail.global_position = global_position
+		trail.follow = self
+	if fury.is_active():   # Mode Murka: dash lebih jauh + menebas musuh yang dilewati
+		_dash_left = fury.start_dash_slash()
+		return
+	_dash_left = cfg.dash_duration
+	Sfx.play("dash", -8.0)
+
+func _update_crouch() -> void:
+	var want := Input.is_action_pressed("crouch") and is_on_floor() and not dashing
+	if want and not crouching:
+		crouching = true
+		_set_height(_crouch_h())
+	elif not want and crouching and _can_stand():
+		crouching = false
+		_set_height(_stand_h())
+
+func _can_stand() -> bool:
+	var extra: float = _stand_h() - _crouch_h()
+	return not test_move(global_transform, Vector2(0.0, -extra))
+
+func _set_height(h: float) -> void:
+	_shape.size = Vector2(_body_w(), h)
+	shape_node.position = Vector2(0.0, -h * 0.5)
+
+# ---------- perisai ----------
+## Perisai = tahan klik kiri + kanan (bawaan), atau cukup tahan 1 tombol kustom bila diubah pemain.
+func _handle_shield(delta: float) -> void:
+	var both := (Input.is_action_pressed("shoot") and Input.is_action_pressed("block")) if Settings.is_block_combo() else Input.is_action_pressed("block")
+	var god_sh := Progress.has_mutator("god_shield")
+	if god_sh:
+		shield_lock = 0.0
+		shield_meter = float(Progress.shield_stats().max)
+	var allowed := shield_lock <= 0.0 and not dashing and shield_meter > 0.0
+	if both and allowed:
+		if not shield_up:
+			shield_up = true
+			_raise_t = 0.0
+			_knife_t = -1.0
+			weapons.cancel_reload()
+			Sfx.play("switch", -4.0, 0.6)
+		_raise_t += delta
+		if not god_sh:
+			shield_meter = maxf(shield_meter - float(cfg.shield_hold_drain) * delta, 0.0)
+			if shield_meter <= 0.0:
+				_break_shield()
+	else:
+		if shield_up:
+			shield_up = false
+			_regen_delay = float(Progress.shield_stats().delay)
+		_regen_delay -= delta
+		if _regen_delay <= 0.0 and shield_lock <= 0.0 and not fury.is_exhausted():
+			var ss := Progress.shield_stats()
+			shield_meter = minf(shield_meter + float(ss.regen) * delta, float(ss.max))
+
+func _break_shield() -> void:
+	shield_up = false
+	shield_meter = 0.0
+	shield_lock = float(cfg.shield_break_lock)
+	stun_t = float(cfg.shield_break_stun)
+	_regen_delay = 0.0
+	Fx.popup(global_position + Vector2(0.0, -58.0), "PERISAI PECAH", Color("ff8a5a"))
+	Stats.on_shield_break()
+	Fx.hitstop(float(GameConfig.HIT_FX.shield_break))
+	Fx.ring(global_position + Vector2(facing * 12.0, -24.0), Color("ff8a5a"))
+	Sfx.play("explosion", -8.0, 1.5)
+	Fx.shake(3.0)
+
+## Dipakai WeaponManager: tidak boleh menembak/reload saat bertahan, terhuyung, atau memilih senjata.
+func attack_blocked() -> bool:
+	return shield_up or stun_t > 0.0 or weapon_wheel_open or _wheel_held() or fury.is_on() \
+		or (bazooka != null and bazooka.aiming) or _bazooka_input_frame >= Engine.get_physics_frames() - 1
+
+# ---------- mode pilih senjata (tahan Spasi + geser mouse) ----------
+## Tombol roda senjata ditahan. Saat jeda antar-wave (di luar tutorial) Spasi = mulai wave,
+## jadi roda mati di jeda; di tutorial wave tidak berjalan sehingga roda senjata selalu aktif.
+func _wheel_held() -> bool:
+	if not Input.is_action_pressed("weapon_wheel"):
+		return false
+	if Progress.mode == "tutorial":
+		return true
+	var a := get_tree().get_first_node_in_group("arena")
+	if a and a.get("waves") and a.waves and a.waves.phase == "intermission" and a.waves.auto_start_enabled:
+		return false
+	return true
+
+## Dekat pedagang yang buka: E = dagang (bukan lempar granat).
+func _near_trade() -> bool:
+	for m in get_tree().get_nodes_in_group("merchant"):
+		if m.has_method("can_trade") and m.can_trade():
+			return true
+	return false
+
+func _handle_weapon_wheel(delta: float) -> void:
+	var held := _wheel_held()
+	var blocked := shield_up or stun_t > 0.0
+	if not held or blocked:
+		weapon_wheel_open = false
+		weapon_wheel_dir = -1
+		weapon_wheel_drag = Vector2.ZERO
+		weapon_wheel_t = 0.0
+		return
+	var mp := get_viewport().get_mouse_position()
+	if not weapon_wheel_open:
+		weapon_wheel_open = true
+		weapon_wheel_press_pos = mp
+		weapon_wheel_origin = Vector2(clampf(mp.x, 112.0, 528.0), clampf(mp.y, 76.0, 248.0))
+		weapon_wheel_drag = Vector2.ZERO
+		weapon_wheel_dir = -1
+		weapon_wheel_t = 0.0
+		Sfx.play("switch", -12.0, 1.35)
+	else:
+		weapon_wheel_t += delta
+		weapon_wheel_drag = mp - weapon_wheel_press_pos
+		apply_weapon_wheel_drag(weapon_wheel_drag)
+
+## Menentukan arah drag roda senjata (0=Atas, 1=Bawah, 2=Kanan, 3=Kiri) dan langsung mengganti senjata.
+func apply_weapon_wheel_drag(drag: Vector2) -> int:
+	if drag.length() < 14.0:
+		if drag.length() < 10.0:
+			weapon_wheel_dir = -1
+		return weapon_wheel_dir
+	var dir := 0
+	if absf(drag.y) >= absf(drag.x):
+		dir = 0 if drag.y < 0.0 else 1
+	else:
+		dir = 2 if drag.x > 0.0 else 3
+	weapon_wheel_dir = dir
+	if dir >= 0 and dir < Settings.slots.size():
+		var wid := String(Settings.slots[dir])
+		var had_bazooka: bool = bazooka != null and bazooka.aiming
+		if weapons.current_id() != wid or had_bazooka:
+			var idx: int = weapons.ids.find(wid)
+			if idx >= 0:
+				weapons.switch_to(idx)
+	return weapon_wheel_dir
+
+## Kemajuan ayunan pisau 0..1, atau -1 bila tidak sedang menebas (dipakai visual).
+func knife_ratio() -> float:
+	return clampf(_knife_t / 0.2, 0.0, 1.0) if _knife_t >= 0.0 else -1.0
+
+func shield_ratio() -> float:
+	return clampf(shield_meter / float(Progress.shield_stats().max), 0.0, 1.0)
+
+func _perfect_window() -> float:
+	if Progress.has_mutator("god_shield"):
+		return float(Progress.mutator_cfg().shield_perfect_window)
+	return float(cfg.shield_perfect_window)
+
+func is_perfect_block_window() -> bool:
+	if not shield_up:
+		return false
+	if Progress.has_mutator("god_shield") and bool(Progress.mutator_cfg().shield_always_perfect):
+		return true
+	return _raise_t <= _perfect_window()
+
+func _src_in_front(src: Node) -> bool:
+	if not (src is Node2D):
+		return true
+	var side := signf(src.global_position.x - global_position.x)
+	return side == 0.0 or int(side) == facing
+
+func _block(dmg: float, src: Node, heavy := false) -> String:
+	var heavy_mult := float(GameConfig.PERKS.steel_shield.value) if Progress.has_perk("steel_shield") else float(cfg.shield_heavy_cost_mult)
+	var mult: float = heavy_mult if heavy else float(cfg.shield_cost_mult)
+	var cost := dmg * mult
+	block_flash = 0.15
+	var god_sh := Progress.has_mutator("god_shield")
+	var perfect := (god_sh and bool(Progress.mutator_cfg().shield_always_perfect)) or (_raise_t <= _perfect_window())
+	Stats.on_block(perfect)
+	if perfect or god_sh:   # blok sempurna atau Perisai Dewa: gratis
+		cost = 0.0
+		if perfect:
+			_perfect_block_perks(src)
+		Fx.popup(global_position + Vector2(0.0, -58.0), "BLOK SEMPURNA", Color("7fdcff"))
+		Fx.ring(global_position + Vector2(facing * 14.0, -24.0), Color("7fdcff"))
+		Fx.hitstop(0.05)
+		Sfx.play("parry")
+		fury.on_parry()
+		if src and src.has_method("on_perfect_block"):
+			src.on_perfect_block()
+	else:
+		Sfx.play("hit", -4.0, 0.6)
+		Fx.shake(3.0 if heavy else 1.5)
+	if heavy and cost > 0.0 and src is Node2D:   # blok serangan berat: terdorong mundur
+		velocity.x = signf(global_position.x - src.global_position.x) * 160.0
+	if cost <= shield_meter:
+		shield_meter -= cost
+		return "blocked"
+	# meter tidak cukup: sisa damage tembus dan perisai pecah
+	var leftover := (cost - shield_meter) / mult
+	shield_meter = 0.0
+	_break_shield()
+	health.take_damage(leftover)
+	Sfx.play("hurt")
+	return "hit"
+
+# ---------- item & granat ----------
+func _handle_items() -> void:
+	if Input.is_action_just_pressed("item_heal") and health.current < health.max_health:
+		if inventory.use("heal"):
+			Stats.on_item_used("heal")
+			health.heal(GameConfig.ITEMS.heal.heal_pct)
+			Fx.popup(global_position + Vector2(0.0, -56.0), "+%d%%" % int(GameConfig.ITEMS.heal.heal_pct), Color("6be08a"))
+			Sfx.play("pickup", -2.0, 0.8)
+
+# ---------- granat ----------
+## Ketuk E = LEMPAR granat langsung ke arah kursor (tanpa mode bidik, tanpa garis/lingkaran radius).
+## Ada jeda singkat (throw_cooldown) supaya tidak terlempar beruntun tanpa sengaja. F = ganti frag <-> flash.
+func _handle_grenade() -> void:
+	if Input.is_action_just_pressed("grenade_swap"):
+		grenade_type = "flash" if grenade_type == "frag" else "frag"
+		Sfx.play("switch", -6.0, 1.3)
+		grenade_changed.emit()
+	if Input.is_action_just_pressed("throw_grenade") and not shield_up and stun_t <= 0.0 and not _near_trade():
+		if inventory.count(grenade_type) <= 0:
+			Fx.popup(global_position + Vector2(0.0, -58.0), "%s habis" % GameConfig.ITEMS[grenade_type].name, Color("ff8a5a"))
+		elif _throw_cd <= 0.0:
+			_throw_grenade()
+
+## Titik pendaratan: lantai tepat di bawah x kursor (tinggi kursor diabaikan), x dibatasi jarak maksimum.
+## null kalau tidak ada lantai di bawah kursor.
+func grenade_landing_point() -> Variant:
+	var from := get_muzzle_position()
+	var m := get_global_mouse_position()
+	var max_r: float = cfg.grenade_max_range
+	var x := clampf(m.x, from.x - max_r, from.x + max_r)
+	var top_y := minf(m.y, from.y)
+	var q := PhysicsRayQueryParameters2D.create(Vector2(x, top_y), Vector2(x, top_y + 1600.0), 1)
+	var hit := get_world_2d().direct_space_state.intersect_ray(q)
+	if hit.is_empty():
+		return null
+	return hit.position + Vector2(0.0, -3.0)
+
+## Kecepatan lempar agar granat mendarat di 'target'.
+func _grenade_velocity(from: Vector2, target: Vector2) -> Vector2:
+	var d := target - from
+	var t := clampf(d.length() / 260.0, 0.45, 0.9)
+	var g := 900.0   # sama dengan gravitasi di grenade.gd
+	return Vector2(d.x / t, (d.y - 0.5 * g * t * t) / t)
+
+func _throw_grenade() -> void:
+	if _throw_cd > 0.0 or not inventory.use(grenade_type):
+		return
+	var g: Node2D = GRENADE.new()
+	get_parent().add_child(g)
+	g.global_position = get_muzzle_position()
+	var land: Variant = grenade_landing_point()
+	var target: Vector2 = land if land != null else get_global_mouse_position()
+	g.setup(grenade_type, _grenade_velocity(g.global_position, target))
+	Stats.on_item_used(grenade_type)
+	_throw_cd = cfg.throw_cooldown
+	Sfx.play("throw", -6.0)
+
+## Klik kanan = tebas pisau. x3 pada musuh yang terhuyung/stun; kill pisau pasti menjatuhkan amunisi.
+## Klik kanan saat klik kiri ditahan = perisai, bukan tebasan.
+func _handle_melee_input() -> void:
+	var shield_gesture := Input.is_action_pressed("shoot") and Input.is_action_pressed("block")
+	if Input.is_action_just_pressed("melee") and not shield_gesture:
+		_do_melee()
+
+func _do_melee() -> void:
+	if _melee_cd > 0.0 or dashing or shield_up:
+		return
+	_melee_cd = cfg.melee_cooldown
+	var x0: float = global_position.x + facing * cfg.width * 0.5
+	var reach: float = cfg.melee_reach
+	var h: float = cfg.crouch_height if crouching else cfg.stand_height
+	var box := Rect2(x0 if facing > 0 else x0 - reach, global_position.y - h, reach, h)
+	_knife_t = 0.0
+	Stats.on_knife()
+	Fx.slash(Vector2(global_position.x, global_position.y - h + 22.0), facing, reach + 10.0)
+	Sfx.play("dash", -6.0, 1.6)
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if box.intersects(e.get_hit_rect() if e.has_method("get_hit_rect") else e.get_hurtbox()):
+			var dmg: float = cfg.melee_damage
+			if e.is_boss:
+				dmg *= float(cfg.melee_boss_mult)
+			var staggered: bool = e.stagger_left > 0.0 or e.stun_left > 0.0
+			if staggered:
+				dmg *= float(cfg.melee_stagger_mult)
+			if Progress.has_mutator("blade_fury"):
+				var mc := Progress.mutator_cfg()
+				dmg *= float(mc.knife_dmg_mult)
+				if not bool(e.get("is_dummy")):
+					health.heal(float(mc.knife_heal_stagger if staggered else mc.knife_heal))
+			if Progress.has_perk("vampire_knife") and not bool(e.get("is_dummy")):
+				var pv: Dictionary = GameConfig.PERKS.vampire_knife
+				health.heal(float(pv.value_stagger if staggered else pv.value))
+			e.set_meta("knife_hit", true)   # dibaca WaveManager._on_died: kill pisau = amunisi dijamin
+			e.take_hit(dmg, Vector2(facing, 0.0), 160.0, Vector2.ZERO, 0.6, 1.0)
+			if is_instance_valid(e):
+				e.set_meta("knife_hit", false)
+			if e.has_method("on_knife_hit"):
+				e.on_knife_hit()
+
+## Dipanggil pickup. true = diterima; pesan jelas ada di last_pickup_text.
+func collect(type: String, weapon := "", value := 0) -> bool:
+	Stats.tutorial("pickup_" + type)
+	match type:
+		"ammo":
+			if not weapons.reserves.has(weapon):
+				return false
+			var s: Dictionary = Progress.effective(weapon)
+			var mags: float = GameConfig.AMMO_PICKUP_MAGS * Balance.ammo_pickup_mags(Balance.current_wave()) * float(s.get("pickup_mags", 1.0))
+			var n: int = weapons.add_ammo_to(weapon, maxi(1, int(float(s.mag_size) * mags)))
+			if n <= 0:
+				return false
+			last_pickup_text = "+%d %s Ammo" % [n, s.name]
+			return true
+		"cash":
+			Progress.add_money(value)
+			last_pickup_text = "+" + Progress.rp(value)
+			return true
+		_:
+			if not inventory.add(type):
+				return false
+			var nm: String = GameConfig.ITEMS[type].name
+			last_pickup_text = "+1 " + nm + ("" if type == "heal" else " Grenade")
+			return true
+
+# ---------- menerima serangan ----------
+func get_hurtbox() -> Rect2:
+	var h: float = _crouch_h() if crouching else _stand_h()
+	var w: float = _body_w()
+	return Rect2(global_position.x - w * 0.5, global_position.y - h, w, h)
+
+## Hasil: "hit", "blocked" (diblok perisai), "dodged" (dash), atau "ignored".
+## blockable=false (penanda merah) tidak bisa diblok: hindari dengan lompat/crouch/dash.
+func receive_attack(dmg: float, src: Node, blockable: bool, heavy := false) -> String:
+	if health.dead:
+		return "ignored"
+	dmg *= Balance.enemy_dmg_mult   # skala damage per wave & kesulitan (diatur WaveManager)
+	if dashing:
+		Stats.tutorial("dodge")
+		return "dodged"
+	if Progress.mode == "tutorial":   # tutorial: pemain tidak bisa mati
+		dmg = minf(dmg, maxf(health.current - 1.0, 0.0))
+	if fury.is_activating():
+		return "ignored"
+	if health.is_invulnerable():
+		return "ignored"
+	if fury.is_active():   # Mode Murka: damage berkurang, tidak terpental
+		if health.take_damage(dmg * float(GameConfig.FURY.damage_taken_mult)):
+			Stats.on_player_hurt(src, dmg)
+			Sfx.play("hurt", -4.0)
+			Fx.shake(2.0)
+		return "hit"
+	if shield_up and blockable and _src_in_front(src):
+		return _block(dmg, src, heavy)
+	_since_hurt_t = 0.0
+	if dmg >= health.current and Progress.has_perk("second_wind") and not second_wind_used \
+			and not health.is_invulnerable():
+		# perk Napas Kedua: sekali per wave, serangan mematikan menyisakan 1% HP
+		second_wind_used = true
+		dmg = maxf(health.current - float(GameConfig.PERKS.second_wind.value), 0.0)
+		health.take_damage(dmg)
+		health.grant_invulnerability(float(GameConfig.PERKS.second_wind.invuln))
+		Fx.popup(global_position + Vector2(0.0, -60.0), "NAPAS KEDUA!", Color("7fe08a"))
+		Stats.on_player_hurt(src, dmg)
+		Sfx.play("hurt")
+		return "hit"
+	if health.take_damage(dmg):
+		fury.on_hurt(dmg)
+		bazooka.cancel()   # kena saat membidik: bidikan batal, roket tidak hilang
+		Stats.on_player_hurt(src, dmg)
+	var from_x: float = src.global_position.x if src is Node2D else global_position.x - facing
+	var away := signf(global_position.x - from_x)
+	velocity.x = (away if away != 0.0 else -facing) * float(cfg.hit_knock)
+	if is_on_floor():
+		velocity.y = -140.0
+	Sfx.play("hurt")
+	Fx.shake(4.0)
+	return "hit"
+
+## Efek perk saat blok sempurna: Tangkis Isi (peluru gratis) dan Pantulan (proyektil balik ke penembak).
+func _perfect_block_perks(src: Node) -> void:
+	if Progress.has_perk("parry_reload") and weapons and not weapons.ids.is_empty():
+		var id: String = weapons.current_id()
+		var s := Progress.effective(id)
+		var pr: Dictionary = GameConfig.PERKS.parry_reload
+		var n := int(pr.value_tmp if id == "tmp" else pr.value)
+		var room := maxi(int(s.mag_size) - int(weapons.mags[id]), 0)
+		if room > 0:
+			weapons.mags[id] = int(weapons.mags[id]) + mini(n, room)
+			weapons.changed.emit()
+			Fx.popup(global_position + Vector2(0.0, -70.0), "+%d PELURU" % mini(n, room), Color("6ee8ff"))
+	if Progress.has_perk("riposte") and src != null and src.get("owner_enemy") != null:
+		var shooter = src.get("owner_enemy")
+		if is_instance_valid(shooter) and not bool(shooter.get("dead")) and shooter.has_method("take_hit"):
+			var dmg := float(GameConfig.PERKS.riposte.value) * Balance.hp_mult(Balance.current_wave())
+			var dir: Vector2 = (shooter.global_position - global_position).normalized()
+			shooter.take_hit(dmg, dir, 60.0, Vector2.ZERO, 0.5, 1.0)
+			Fx.ring(shooter.global_position + Vector2(0.0, -20.0), Color("7fdcff"))
+			Fx.popup(shooter.global_position + Vector2(0.0, -50.0), "PANTULAN", Color("7fdcff"))
+
+# ---------- util ----------
+func shake(amount: float) -> void:
+	_shake = maxf(_shake, amount)
+
+func _update_shake(delta: float) -> void:
+	camera.offset = Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * _shake
+	_shake = move_toward(_shake, 0.0, 30.0 * delta)
+
+## Posisi bahu/senjata (asal peluru).
+func get_muzzle_position() -> Vector2:
+	if _is_pitik():
+		return global_position + Vector2(0.0, -7.0 if crouching else -11.0)
+	var h: float = cfg.crouch_height if crouching else cfg.stand_height
+	return global_position + Vector2(0.0, -h + 22.0)
+
+func dash_cooldown_ratio() -> float:
+	return clampf(_dash_cd / maxf(_dash_cd_val(), 0.05), 0.0, 1.0)
+
+## Melumuri tubuh pemain dengan efek visual cairan asam hijau selama durasi cairan bertahan.
+func apply_acid_coat(dur: float, col := Color("8fd13a")) -> void:
+	acid_coat_max = maxf(dur, 0.5)
+	acid_coat_left = maxf(acid_coat_left, dur)
+	acid_coat_color = col
+
+func _update_debug() -> void:
+	# F1 = terima 10%, F2 = pulihkan 10%, K = tambah amunisi.
+	if Input.is_action_just_pressed("debug_hurt"):
+		health.take_damage(GameConfig.DAMAGE.basic)
+	if Input.is_action_just_pressed("debug_heal"):
+		health.heal(10.0)
