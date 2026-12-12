@@ -222,6 +222,16 @@ func _draw_vitals() -> void:
 	draw_rect(sbar, Color(0.26, 0.35, 0.48, 0.7), false, 1.0)
 	if locked and int(Time.get_ticks_msec() / 180) % 2 == 0:
 		_text(Vector2(144, 38), "PECAH", 6, Color("ff8060"))
+	elif not locked and player.has_method("perfect_ready"):
+		# Penanda blok sempurna: terang = angkat perisai sekarang bisa SEMPURNA; redup = belum siap (habis spam/meleset)
+		var pr: bool = player.perfect_ready()
+		var pulse := 0.75 + 0.25 * sin(float(Time.get_ticks_msec()) / 140.0)
+		var pc := Color(0.50, 0.88, 1.0, pulse) if pr else Color(0.36, 0.42, 0.52, 0.7)
+		var cx := 147.0
+		draw_colored_polygon(PackedVector2Array([Vector2(cx, 32), Vector2(cx + 3, 35), Vector2(cx, 38), Vector2(cx - 3, 35)]), pc)
+		_text(Vector2(152, 38), "PARRY", 6, pc)
+		if pr:
+			draw_rect(Rect2(sbar.position.x, sbar.position.y, sbar.size.x, 1), Color(0.75, 0.95, 1.0, 0.55 * pulse))
 
 	# Bar Dash
 	var ready: float = 1.0 - player.dash_cooldown_ratio()
@@ -437,24 +447,27 @@ func _draw_weapon() -> void:
 func _draw_fury_skills_panel(f) -> void:
 	_panel(Rect2(464, 316, 170, 38), Color("ff5a2a"))
 	_text(Vector2(470, 326), "SKILL MURKA", 7, GOLD)
-	_text(Vector2(540, 326), "[LMB] TEBAS", 6, Color("c4d0e2"))
+	var k_l := _short_key(Settings.action_text("shoot"))
+	var k_r := _short_key(Settings.action_text("block"))
+	_text(Vector2(540, 326), "[%s] TEBAS" % k_l, 6, Color("c4d0e2"))
 
 	var c_r := float(f.chain_cd_ratio()) if f.has_method("chain_cd_ratio") else 0.0
 	var c_left := float(f.chain_cd_left()) if f.has_method("chain_cd_left") else 0.0
 	var s_r := float(f.spin_cd_ratio()) if f.has_method("spin_cd_ratio") else 0.0
 	var s_left := float(f.spin_cd_left()) if f.has_method("spin_cd_left") else 0.0
 
-	# Baris 1: Tarik Rantai (klik kanan)
+	# Baris 1: Tarik Rantai (tombol perisai, bawaan klik kanan)
 	var c_ready := c_r <= 0.01
-	_text(Vector2(470, 338), "[RMB] RANTAI", 6, GOLD if c_ready else Color("8a96aa"))
+	_text(Vector2(470, 338), "[%s] RANTAI" % k_r, 6, GOLD if c_ready else Color("8a96aa"))
 	var cb := Rect2(534, 333, 62, 5)
 	_bar(cb, 1.0 - c_r, Color("ffb24a") if c_ready else Color("9e5a24"), Color(0.12, 0.06, 0.04))
 	draw_rect(cb, GOLD if c_ready else Color(0.36, 0.24, 0.18, 0.8), false, 1.0)
 	_text(Vector2(599, 338), "SIAP" if c_ready else ("%.1fs" % c_left), 6, GOLD if c_ready else Color("ff9e5a"))
 
-	# Baris 2: Putaran 360° (klik kiri + kanan)
+	# Baris 2: Putaran 360° (tembak + perisai)
 	var s_ready := s_r <= 0.01
-	_text(Vector2(470, 349), "[L+R] PUTAR", 6, Color("ff7a4a") if s_ready else Color("8a96aa"))
+	var k_both := "L+R" if (k_l == "LMB" and k_r == "RMB") else "%s+%s" % [k_l, k_r]
+	_text(Vector2(470, 349), "[%s] PUTAR" % k_both, 6, Color("ff7a4a") if s_ready else Color("8a96aa"))
 	var sb := Rect2(534, 344, 62, 5)
 	_bar(sb, 1.0 - s_r, Color("ff5a3a") if s_ready else Color("8a2e24"), Color(0.12, 0.04, 0.04))
 	draw_rect(sb, Color("ff7a4a") if s_ready else Color(0.36, 0.20, 0.20, 0.8), false, 1.0)
@@ -483,7 +496,7 @@ func _draw_items() -> void:
 	_slot(55, sel, inv.count(sel), true)
 	_slot(100, other, inv.count(other), false)
 
-# ---------- roda pilih senjata 4 arah (tahan klik kanan + geser mouse) ----------
+# ---------- roda pilih senjata 4 arah (tahan Spasi + geser mouse) ----------
 func _draw_weapon_wheel() -> void:
 	if not bool(player.get("weapon_wheel_open")):
 		return

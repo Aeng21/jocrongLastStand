@@ -7,7 +7,7 @@ extends Node
 ## Kontrol saat aktif (semua ikut mouse):
 ##   klik kiri        = tebas kipas tepat ke arah kursor (sudut bebas); 3x beruntun = combo berat;
 ##                      di udara + tahan S = hantam tanah
-##   klik kanan       = tarik rantai ke arah kursor (1 musuh non-boss)
+##   klik kanan (aksi "block", tombol perisai) = tarik rantai ke arah kursor (1 musuh non-boss)
 ##   kiri + kanan     = putaran 360
 ##   dash             = dash tebas
 
@@ -297,16 +297,16 @@ func handle_attacks() -> void:
 	if not is_active() or slamming:
 		return
 	var left := Input.is_action_pressed("shoot")
-	var right := Input.is_action_pressed("melee")
+	var right := Input.is_action_pressed("block")   # tombol perisai (bawaan klik kanan)
 	# klik kiri + kanan bersamaan = putaran
-	var both_now := left and right and (Input.is_action_just_pressed("shoot") or Input.is_action_just_pressed("melee"))
+	var both_now := left and right and (Input.is_action_just_pressed("shoot") or Input.is_action_just_pressed("block"))
 	if both_now or (_chain_pending >= 0.0 and left):
 		_chain_pending = -1.0
 		if _spin_cd <= 0.0:
 			_spin()
 		return
 	# klik kanan saja = tarik rantai (ditunda sebentar menunggu kemungkinan klik kiri)
-	if Input.is_action_just_pressed("melee") and not left:
+	if Input.is_action_just_pressed("block") and not left:
 		_chain_pending = 0.0
 	if _chain_pending >= 0.0 and (_chain_pending >= float(cfg.both_grace) or not right):
 		_chain_pending = -1.0

@@ -424,7 +424,7 @@ static func build_loadout(parent: Node) -> void:
 	clear(parent)
 	var title := label(parent, "ARAH DRAG SENJATA (Tahan %s + Geser Mouse)" % Settings.action_text("weapon_wheel"), 12, COL_ACCENT)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var hint := label(parent, "Atur senjata untuk arah Atas, Bawah, Kanan, dan Kiri. Memilih senjata sama akan otomatis bertukar.", 10, Color("9aa8bd"))
+	var hint := label(parent, "Atur senjata untuk arah Atas, Bawah, Kanan, dan Kiri. Memilih senjata sama akan otomatis bertukar. Ketuk %s (tanpa geser) = kembali ke senjata sebelumnya." % Settings.action_text("weapon_wheel"), 10, Color("9aa8bd"))
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var dir_labels := ["^  Atas", "v  Bawah", ">  Kanan", "<  Kiri"]
 	var ids: Array = GameConfig.WEAPONS.keys()

@@ -62,6 +62,13 @@ func setup(t: String, w := "", v := 0) -> void:
 	if t == "ammo" and not GameConfig.WEAPONS.has(weapon):
 		weapon = String(Settings.slots[0])
 
+func _ready() -> void:
+	add_to_group("pickups")
+
+## Ganti wave: sisa waktu dipercepat -> berkedip lalu hilang, sama persis dengan item yang habis waktunya.
+func expire_now() -> void:
+	life = minf(life, float(GameConfig.PICKUP_LIFE.wave_fade))
+
 func _physics_process(delta: float) -> void:
 	_t += delta
 	life -= delta

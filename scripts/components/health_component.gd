@@ -10,6 +10,7 @@ signal died
 @export var invulnerability_time: float = 0.0
 
 var current: float = 100.0
+var floor_hp := 0.0   # HP tidak bisa turun di bawah ini (mode develop "kebal": kena damage tapi tidak mati)
 var _invuln_left: float = 0.0
 var dead := false
 
@@ -29,7 +30,7 @@ func grant_invulnerability(t: float) -> void:
 func take_damage(amount: float) -> bool:
 	if dead or is_invulnerable():
 		return false
-	current = maxf(current - amount, 0.0)
+	current = maxf(current - amount, floor_hp)
 	_invuln_left = invulnerability_time
 	damaged.emit(amount)
 	changed.emit(current)

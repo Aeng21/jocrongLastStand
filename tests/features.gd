@@ -180,6 +180,7 @@ func test_perks() -> void:
 	w.mags["handgun"] = 3
 	w.switch_to(w.ids.find("handgun"))
 	player._raise_t = 0.0
+	player._raise_perfect = true
 	player.shield_up = true
 	player._block(10.0, null)
 	check("Tangkis Isi: blok sempurna +1 peluru", int(w.mags["handgun"]) == 4)
@@ -213,6 +214,7 @@ func test_boss_retry() -> void:
 	waves.start_next_wave()   # wave 5 = boss
 	await physics_frame
 	check("checkpoint boss tersimpan saat wave boss mulai", PG.has_boss_checkpoint() and PG.boss_checkpoint_wave() == 5)
+	check("checkpoint utama maju ke wave boss (Lanjutkan tidak ulang dari awal)", PG.checkpoint_wave() == 5)
 	PG.money = 5
 	player.health.take_damage(1000.0)
 	await wait(1.6)
@@ -418,7 +420,7 @@ func test_tutorial() -> void:
 	await physics_frame
 	var tut = arena.get_node_or_null("Tutorial")
 	check("tutorial aktif di arena", tut != null and tut.step == 0)
-	check("tutorial: 14 langkah", tut.steps().size() == 14)
+	check("tutorial: 13 langkah", tut.steps().size() == 13)
 	check("tutorial: wave tidak bisa dimulai", not waves.auto_start_enabled)
 	# pemain tidak bisa mati
 	player.health.current = 5.0

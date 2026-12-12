@@ -159,8 +159,8 @@ func aggression(n: int) -> float:
 func _physics_process(delta: float) -> void:
 	match phase:
 		"intermission":
-			# Wave berikutnya dimulai pemain (default: klik kanan sekali), tidak otomatis.
-			# Jeda awal 1.2 detik + tidak saat klik kiri ditahan, agar klik pisau/perisai
+			# Wave berikutnya dimulai pemain (default: Spasi sekali), tidak otomatis.
+			# Jeda awal 1.2 detik + tidak saat klik kiri ditahan, agar Spasi (ganti senjata)
 			# di akhir pertempuran tidak langsung memulai wave baru.
 			_intermission_t += delta
 			if Progress.mode == "endless" and auto_start_enabled and not Progress.perk_pending \
@@ -205,6 +205,8 @@ func _start_wave() -> void:
 	wave += 1
 	phase = "fighting"
 	queue.clear()
+	for pk in get_tree().get_nodes_in_group("pickups"):   # item sisa wave lalu berkedip lalu hilang
+		pk.expire_now()
 	_hook_player()
 	_wave_t0 = Time.get_ticks_msec() / 1000.0
 	_dmg_taken = 0.0

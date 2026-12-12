@@ -13,6 +13,7 @@ var ids: Array[String] = []
 var mags := {}        # id -> peluru di magasin
 var reserves := {}    # id -> cadangan amunisi
 var index := 0
+var prev_id := ""     # senjata yang dipegang sebelum ganti terakhir (ketuk Spasi = kembali ke sini)
 var cur: Dictionary = {}
 var cooldown := 0.0
 var _weapon_cds := {}          # id -> sisa jeda tembak per senjata (ganti senjata TIDAK menunggu jeda senjata lama!)
@@ -211,12 +212,27 @@ func switch_to(i: int) -> void:
 	_cycle_wid = ""
 	_cycle_left = 0.0
 	Sfx.play("switch", -6.0)
+	if i != index:
+		prev_id = ids[index]
 	index = i
 	_quick_window = float(GameConfig.PERKS.quick_hands.window)
 	# Jeda senjata lama (mis. kokang sniper) TIDAK menahan senjata baru; pakai sisa jeda senjata baru sendiri.
 	var new_cd: float = float(_weapon_cds.get(ids[index], 0.0))
 	cooldown = maxf(new_cd, GameConfig.SWITCH_DELAY)
 	_refresh()
+
+## Ketuk tombol ganti senjata: kembali ke senjata sebelum ganti terakhir (bolak-balik 2 senjata).
+## Belum pernah ganti = ke senjata berikutnya di slot. Sedang pegang bazoka = simpan bazoka saja.
+func swap_to_previous() -> void:
+	if ids.is_empty():
+		return
+	if _player != null and _player.get("bazooka") != null and _player.bazooka.aiming:
+		switch_to(index)
+		return
+	var i := ids.find(prev_id)
+	if i < 0 or i == index:
+		i = (index + 1) % ids.size()
+	switch_to(i)
 
 func try_fire() -> bool:
 	if reloading or cooldown > 0.0:

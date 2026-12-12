@@ -1,5 +1,5 @@
 extends SceneTree
-## Tes: pengaturan tombol (ubah/tukar/reset/simpan), mulai wave dengan klik kanan, HUD baru, animasi pisau.
+## Tes: pengaturan tombol (ubah/tukar/reset/simpan/migrasi), mulai wave dengan Spasi, HUD baru, animasi pisau.
 ## Jalankan: Godot --headless --path . --script res://tests/round4.gd
 
 var fails := 0
@@ -61,8 +61,8 @@ func _initialize() -> void:
 func test_default_bindings() -> void:
 	print("--- tombol bawaan ---")
 	check("lompat: W utama, panah atas cadangan", prim_key("jump") == KEY_W and st.action_text("jump", true) == "W / Up")
-	check("pisau & perisai sama-sama klik kanan, mulai wave Spasi", prim_mouse("melee") == MOUSE_BUTTON_RIGHT and prim_mouse("block") == MOUSE_BUTTON_RIGHT and prim_key("next_wave") == KEY_SPACE)
-	check("teks tombol: pisau = Klik Kanan, roda senjata = Space, granat = E", st.action_text("melee") == "Klik Kanan" and st.action_text("weapon_wheel") == "Space" and st.action_text("throw_grenade") == "E")
+	check("perisai = klik kanan, pisau = C (cadangan Mouse 4), mulai wave Spasi", prim_mouse("block") == MOUSE_BUTTON_RIGHT and prim_key("melee") == KEY_C and st.action_text("melee", true) == "C / Mouse 4" and prim_key("next_wave") == KEY_SPACE)
+	check("teks tombol: perisai = Klik Kanan, roda senjata = Space, granat = E", st.action_text("block") == "Klik Kanan" and st.panel_action_text("block") == "Klik Kanan" and st.action_text("weapon_wheel") == "Space" and st.action_text("throw_grenade") == "E")
 	check("semua aksi yang bisa diubah punya event", isetup.REBINDABLE.all(func(p): return not InputMap.action_get_events(p[0]).is_empty()))
 
 func test_rebind() -> void:
@@ -77,9 +77,12 @@ func test_rebind() -> void:
 	# mouse
 	st.rebind("reload", mouse_ev(MOUSE_BUTTON_MIDDLE))
 	check("tombol mouse tengah bisa dipakai untuk reload", prim_mouse("reload") == MOUSE_BUTTON_MIDDLE and st.action_text("reload") == "Klik Tengah")
-	# berbagi tombol diizinkan: pisau & perisai (klik kanan), roda senjata & dagang (E)
+	# pisau & perisai tidak lagi berbagi tombol: pisau dipasang ke klik kanan -> perisai mendapat C
+	st.rebind("melee", mouse_ev(MOUSE_BUTTON_RIGHT))
+	check("pisau ke klik kanan: bertukar dengan perisai (perisai jadi C)", prim_mouse("melee") == MOUSE_BUTTON_RIGHT and prim_key("block") == KEY_C)
 	st.rebind("block", mouse_ev(MOUSE_BUTTON_RIGHT))
-	check("pisau & perisai boleh berbagi klik kanan (tidak saling tukar)", prim_mouse("melee") == MOUSE_BUTTON_RIGHT and prim_mouse("block") == MOUSE_BUTTON_RIGHT)
+	check("perisai kembali ke klik kanan: pisau kembali ke C", prim_mouse("block") == MOUSE_BUTTON_RIGHT and prim_key("melee") == KEY_C)
+	# berbagi tombol diizinkan: lempar granat & dagang (E), roda senjata & mulai wave (Spasi)
 	st.rebind("throw_grenade", key_ev(KEY_E))
 	check("lempar granat & dagang boleh berbagi E (tidak saling tukar)", prim_key("throw_grenade") == KEY_E and prim_key("interact") == KEY_E)
 	st.rebind("weapon_wheel", key_ev(KEY_SPACE))
@@ -98,10 +101,27 @@ func test_rebind() -> void:
 	check("setelah muat: pengaturan tersimpan (interact T, dash J, reload klik tengah)", prim_key("interact") == KEY_T and prim_key("dash") == KEY_J and prim_mouse("reload") == MOUSE_BUTTON_MIDDLE)
 	# reset
 	st.reset_bindings()
+	test_migration()
+	st.reset_bindings()
 	check("reset: semua kembali ke bawaan", prim_key("jump") == KEY_W and prim_key("dash") == KEY_SHIFT and prim_key("interact") == KEY_E and prim_key("reload") == KEY_R)
 	check("reset: file tidak lagi menyimpan perubahan", st.bindings.is_empty())
 	st.load_settings()
 	check("reset bertahan setelah dimuat ulang", prim_key("jump") == KEY_W and prim_key("interact") == KEY_E)
+
+## Simpanan skema lama (tanpa versi): pisau & perisai di klik kanan dibuang, tombol lain tetap dimuat.
+func test_migration() -> void:
+	var cf := ConfigFile.new()
+	cf.set_value("bindings", "melee", [{"t": "m", "c": MOUSE_BUTTON_RIGHT}])
+	cf.set_value("bindings", "block", [{"t": "m", "c": MOUSE_BUTTON_RIGHT}])
+	cf.set_value("bindings", "dash", [{"t": "k", "c": KEY_J}])
+	cf.save(st.save_path)
+	st.load_settings()
+	check("migrasi: simpanan lama pisau/perisai diganti bawaan baru (pisau C, perisai klik kanan)", prim_key("melee") == KEY_C and prim_mouse("block") == MOUSE_BUTTON_RIGHT)
+	check("migrasi: tombol lain dari simpanan lama tetap dimuat (dash J)", prim_key("dash") == KEY_J)
+	st.save_settings()
+	var cf2 := ConfigFile.new()
+	cf2.load(st.save_path)
+	check("migrasi: file baru menyimpan versi skema kontrol", int(cf2.get_value("controls", "version", 0)) == st.CONTROLS_VERSION)
 
 func test_panel() -> void:
 	print("--- panel pengaturan tombol ---")

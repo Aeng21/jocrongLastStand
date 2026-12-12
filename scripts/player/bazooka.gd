@@ -1,6 +1,6 @@
 extends Node
 ## Bazoka (F5): barang sekali pakai. Tombol "bazooka" (G) = angkat & bidik, klik kiri = tembak,
-## G / klik kanan = simpan lagi. Kena serangan saat membidik = bidikan batal (roket tidak hilang).
+## G / tombol perisai (klik kanan) = simpan lagi. Kena serangan saat membidik = bidikan batal (roket tidak hilang).
 ## Logika saja; tampilan dasar di bazooka_visual.gd (final: Antigravity V5).
 
 const ROCKET := preload("res://scripts/projectiles/rocket.gd")
@@ -43,7 +43,7 @@ func tick(delta: float) -> void:
 			Fx.popup(player.global_position + Vector2(0.0, -58.0), "Tidak punya bazoka", Color("ff8a5a"))
 	if not aiming:
 		return
-	if Input.is_action_just_pressed("melee") and not Input.is_action_pressed("shoot"):
+	if Input.is_action_just_pressed("block") and not Input.is_action_pressed("shoot"):
 		cancel()
 		return
 	if ready_to_fire() and Input.is_action_just_pressed("shoot") and not player.weapon_wheel_open:

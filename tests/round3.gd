@@ -180,7 +180,6 @@ func test_grenade_controls() -> void:
 	await cleanup()
 	# perisai terangkat: tidak melempar
 	reset_player()
-	Input.action_press("shoot")
 	Input.action_press("block")
 	await wait(0.25)
 	await tap("throw_grenade", 0.05)

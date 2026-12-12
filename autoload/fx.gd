@@ -118,11 +118,37 @@ func hitstop(t: float) -> void:
 	_hitstop = true
 	Engine.time_scale = 0.05
 	await get_tree().create_timer(t, true, false, true).timeout
-	Engine.time_scale = _slowmo_scale if _slowmo else 1.0
 	_hitstop = false
+	_apply_time()
 
 var _slowmo := false
 var _slowmo_scale := 1.0
+var _wheel_scale := 1.0      # gerak lambat roda senjata (diisi Player tiap frame fisika)
+var _wheel_frame := -10      # frame fisika terakhir Player memperbarui _wheel_scale
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS   # pengaman tetap jalan saat game dijeda
+
+## Skala waktu gabungan: hit-stop > gerak lambat boss / roda senjata (ambil yang paling lambat).
+func _apply_time() -> void:
+	if _hitstop:
+		return
+	Engine.time_scale = minf(_slowmo_scale if _slowmo else 1.0, _wheel_scale)
+
+## Dipanggil Player tiap frame fisika selama roda senjata terbuka (1.0 = normal).
+func set_wheel_slow(scale: float) -> void:
+	_wheel_frame = Engine.get_physics_frames()
+	var s := clampf(scale, 0.05, 1.0)
+	if is_equal_approx(s, _wheel_scale):
+		return
+	_wheel_scale = s
+	_apply_time()
+
+## Pengaman: Player berhenti memperbarui (jeda, mati, pindah scene) -> waktu langsung normal lagi.
+func _process(_delta: float) -> void:
+	if _wheel_scale < 1.0 and (get_tree().paused or Engine.get_physics_frames() - _wheel_frame > 2):
+		_wheel_scale = 1.0
+		_apply_time()
 
 ## Efek dramatis saat boss naik fase (V11): gelombang kejut ganda + teks "FASE N" besar.
 func boss_phase_fx(pos: Vector2, boss_label: String, phase_num: int, max_phase := 3) -> void:
@@ -214,12 +240,10 @@ func boss_death_fx() -> void:
 	_slowmo = true
 	_slowmo_scale = float(cfg.boss_death_slowmo)
 	await get_tree().create_timer(float(cfg.boss_death), true, false, true).timeout
-	if _slowmo and not _hitstop:
-		Engine.time_scale = _slowmo_scale
+	_apply_time()
 	await get_tree().create_timer(float(cfg.boss_death_slowmo_time), true, false, true).timeout
 	_slowmo = false
-	if not _hitstop:
-		Engine.time_scale = 1.0
+	_apply_time()
 
 ## Efek visual ledakan berantai + hujan uang Rupiah + kilatan saat boss tumbang (berjalan dalam waktu nyata).
 class _BossDeathSpectacle extends Node2D:
@@ -293,6 +317,7 @@ class _BossDeathSpectacle extends Node2D:
 ## Pastikan waktu normal (dipanggil saat pindah scene / game over).
 func reset_time() -> void:
 	_slowmo = false
+	_wheel_scale = 1.0
 	Engine.time_scale = 1.0
 
 func screen_flash(t: float) -> void:

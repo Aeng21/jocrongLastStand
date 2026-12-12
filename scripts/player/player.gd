@@ -31,6 +31,20 @@ var stun_t := 0.0            # >0: terhuyung (perisai pecah)
 var block_flash := 0.0
 var _raise_t := 0.0
 var _regen_delay := 0.0
+# Blok sempurna anti-spam (lihat _start_raise / _resolve_perfect)
+var _raise_perfect := false    # angkatan perisai saat ini berhak atas jendela blok sempurna
+var _perfect_cd := 0.0         # >0: blok sempurna belum siap lagi
+var _perfect_pending := false  # angkatan berhak & jendelanya belum selesai dinilai
+var _perfect_landed := false   # ada serangan yang kena blok sempurna di angkatan ini
+var _counter_t := 0.0          # >0: baru tebas balik dari perisai, perisai belum bisa naik
+var _auto_raise := false       # perisai naik lagi sendiri setelah tebas balik (tanpa blok sempurna)
+# Roda / ganti cepat senjata (tombol weapon_wheel)
+var _wheel_start_ms := 0
+var _wheel_start_id := ""
+var _wheel_max_drag := 0.0
+var _wheel_slow_on_ms := -1    # waktu nyata saat mulai melambat (-1 = belum)
+var _wheel_key_prev := false   # tombol roda ditahan pada frame fisika sebelumnya
+var _wheel_fresh := false      # roda dibuka oleh tekanan BARU (bukan terbuka lagi karena tombol masih ditahan)
 var weapon_wheel_open := false
 var weapon_wheel_origin := Vector2(320.0, 180.0)
 var weapon_wheel_press_pos := Vector2.ZERO
@@ -138,6 +152,9 @@ func _physics_process(delta: float) -> void:
 	_throw_cd = maxf(_throw_cd - delta, 0.0)
 	_melee_cd = maxf(_melee_cd - delta, 0.0)
 	shield_lock = maxf(shield_lock - delta, 0.0)
+	_perfect_cd = maxf(_perfect_cd - delta, 0.0)
+	_counter_t = maxf(_counter_t - delta, 0.0)
+	_resolve_perfect()
 	block_flash = maxf(block_flash - delta, 0.0)
 	acid_coat_left = maxf(acid_coat_left - delta, 0.0)
 	fury.tick(delta)
@@ -205,11 +222,12 @@ func _physics_process(delta: float) -> void:
 				weapon_wheel_open = false
 			_handle_items()
 		else:
+			var was_up := shield_up
 			_handle_shield(delta)
 			_handle_weapon_wheel(delta)
 			_handle_items()
 			_handle_grenade()
-			_handle_melee_input()
+			_handle_melee_input(was_up)
 
 	if fury.slamming:   # hantam tanah: meluncur lurus ke bawah sampai menyentuh lantai
 		dashing = false
@@ -309,18 +327,22 @@ func _set_height(h: float) -> void:
 	shape_node.position = Vector2(0.0, -h * 0.5)
 
 # ---------- perisai ----------
-## Perisai = tahan klik kiri + kanan (bawaan), atau cukup tahan 1 tombol kustom bila diubah pemain.
+## Perisai = tahan tombol Perisai (bawaan klik kanan). Selama tebas balik (_counter_t) perisai belum bisa naik.
 func _handle_shield(delta: float) -> void:
-	var both := (Input.is_action_pressed("shoot") and Input.is_action_pressed("block")) if Settings.is_block_combo() else Input.is_action_pressed("block")
+	var want := Input.is_action_pressed("block")
+	if not want:
+		_auto_raise = false
 	var god_sh := Progress.has_mutator("god_shield")
 	if god_sh:
 		shield_lock = 0.0
 		shield_meter = float(Progress.shield_stats().max)
-	var allowed := shield_lock <= 0.0 and not dashing and shield_meter > 0.0
-	if both and allowed:
+	var allowed := shield_lock <= 0.0 and not dashing and shield_meter > 0.0 and _counter_t <= 0.0
+	if want and allowed:
 		if not shield_up:
 			shield_up = true
 			_raise_t = 0.0
+			_start_raise(not _auto_raise)
+			_auto_raise = false
 			_knife_t = -1.0
 			weapons.cancel_reload()
 			Sfx.play("switch", -4.0, 0.6)
@@ -338,6 +360,40 @@ func _handle_shield(delta: float) -> void:
 			var ss := Progress.shield_stats()
 			shield_meter = minf(shield_meter + float(ss.regen) * delta, float(ss.max))
 
+## Perisai baru terangkat. manual=false: naik sendiri setelah tebas balik (tidak pernah blok sempurna).
+## Blok sempurna hanya untuk angkatan manual yang sudah 'siap' (_perfect_cd habis). Tiap angkatan
+## memulai ulang jeda siap, jadi spam angkat-turun tidak pernah memberi blok sempurna.
+func _start_raise(manual: bool) -> void:
+	_perfect_landed = false
+	if Progress.has_mutator("god_shield"):   # Perisai Dewa: tidak kena aturan anti-spam
+		_raise_perfect = true
+		_perfect_pending = false
+		return
+	_raise_perfect = manual and _perfect_cd <= 0.0
+	_perfect_pending = _raise_perfect
+	_perfect_cd = maxf(_perfect_cd, float(cfg.shield_perfect_rearm))
+
+## Jendela blok sempurna selesai (lewat waktu / perisai turun) tanpa ada serangan yang kena = meleset:
+## blok sempurna baru siap lagi shield_perfect_whiff detik setelah perisai diangkat.
+func _resolve_perfect() -> void:
+	if not _perfect_pending:
+		return
+	var w := _perfect_window()
+	if shield_up and _raise_t <= w:
+		return
+	_perfect_pending = false
+	if not _perfect_landed:
+		_perfect_cd = maxf(_perfect_cd, float(cfg.shield_perfect_whiff) - minf(_raise_t, w))
+
+## Untuk HUD: true bila mengangkat perisai sekarang akan memberi jendela blok sempurna
+## (atau perisai sedang di dalam jendela itu).
+func perfect_ready() -> bool:
+	if Progress.has_mutator("god_shield"):
+		return true
+	if shield_up:
+		return is_perfect_block_window()
+	return _perfect_cd <= 0.0 and shield_lock <= 0.0
+
 func _break_shield() -> void:
 	shield_up = false
 	shield_meter = 0.0
@@ -353,7 +409,7 @@ func _break_shield() -> void:
 
 ## Dipakai WeaponManager: tidak boleh menembak/reload saat bertahan, terhuyung, atau memilih senjata.
 func attack_blocked() -> bool:
-	return shield_up or stun_t > 0.0 or weapon_wheel_open or _wheel_held() or fury.is_on() \
+	return shield_up or stun_t > 0.0 or _counter_t > 0.0 or weapon_wheel_open or _wheel_held() or fury.is_on() \
 		or (bazooka != null and bazooka.aiming) or _bazooka_input_frame >= Engine.get_physics_frames() - 1
 
 # ---------- mode pilih senjata (tahan Spasi + geser mouse) ----------
@@ -376,10 +432,16 @@ func _near_trade() -> bool:
 			return true
 	return false
 
-func _handle_weapon_wheel(delta: float) -> void:
+## Ketuk (dilepas cepat tanpa geser) = kembali ke senjata sebelumnya. Tahan / geser = roda 4 arah:
+## waktu melambat sebentar, dan setelah dilepas kursor dikembalikan ke titik awal agar bidikan tidak bergeser.
+func _handle_weapon_wheel(_delta: float) -> void:
 	var held := _wheel_held()
 	var blocked := shield_up or stun_t > 0.0
+	var key_prev := _wheel_key_prev
+	_wheel_key_prev = Input.is_action_pressed("weapon_wheel")
 	if not held or blocked:
+		if weapon_wheel_open:
+			_close_weapon_wheel(not blocked)
 		weapon_wheel_open = false
 		weapon_wheel_dir = -1
 		weapon_wheel_drag = Vector2.ZERO
@@ -393,11 +455,56 @@ func _handle_weapon_wheel(delta: float) -> void:
 		weapon_wheel_drag = Vector2.ZERO
 		weapon_wheel_dir = -1
 		weapon_wheel_t = 0.0
+		_wheel_start_ms = Time.get_ticks_msec()
+		_wheel_start_id = weapons.current_id()
+		_wheel_max_drag = 0.0
+		_wheel_slow_on_ms = -1
+		# tombol sudah ditahan sebelumnya (roda sempat ditutup perisai/terhuyung/bazoka): bukan ketuk
+		_wheel_fresh = not key_prev
 		Sfx.play("switch", -12.0, 1.35)
 	else:
-		weapon_wheel_t += delta
+		weapon_wheel_t = _wheel_real_t()   # waktu nyata: animasi roda tidak ikut melambat
 		weapon_wheel_drag = mp - weapon_wheel_press_pos
+		_wheel_max_drag = maxf(_wheel_max_drag, weapon_wheel_drag.length())
 		apply_weapon_wheel_drag(weapon_wheel_drag)
+	_update_wheel_slow()
+
+func _wheel_real_t() -> float:
+	return float(Time.get_ticks_msec() - _wheel_start_ms) / 1000.0
+
+## Gerak lambat roda senjata: mulai saat tombol ditahan > wheel_tap_time atau mouse mulai digeser
+## (ketuk tidak memicu), maksimal wheel_slow_max detik nyata lalu kembali normal walau masih ditahan.
+func _update_wheel_slow() -> void:
+	var now := Time.get_ticks_msec()
+	if _wheel_slow_on_ms < 0 and (_wheel_real_t() >= float(cfg.wheel_tap_time) or _wheel_max_drag >= float(cfg.wheel_tap_dist)):
+		_wheel_slow_on_ms = now
+	var sc := 1.0
+	if _wheel_slow_on_ms >= 0 and Settings.hit_fx:
+		var t := float(now - _wheel_slow_on_ms) / 1000.0
+		var lo := float(cfg.wheel_slow_scale)
+		var t_in := maxf(float(cfg.wheel_slow_in), 0.001)
+		var t_max := float(cfg.wheel_slow_max)
+		if t < t_in:
+			sc = lerpf(1.0, lo, t / t_in)
+		elif t < t_max:
+			sc = lo
+		else:
+			sc = lerpf(lo, 1.0, clampf((t - t_max) / maxf(float(cfg.wheel_slow_out), 0.001), 0.0, 1.0))
+	Fx.set_wheel_slow(sc)
+
+## released=true: tombol dilepas pemain (bukan dipotong perisai/terhuyung).
+func _close_weapon_wheel(released: bool) -> void:
+	Fx.set_wheel_slow(1.0)
+	var tap := released and _wheel_fresh and _wheel_real_t() < float(cfg.wheel_tap_time) \
+		and _wheel_max_drag < float(cfg.wheel_tap_dist) and weapon_wheel_dir < 0
+	if tap:
+		weapons.swap_to_previous()
+		return
+	if _wheel_max_drag >= float(cfg.wheel_tap_dist):
+		get_viewport().warp_mouse(weapon_wheel_press_pos)   # bidikan kembali ke titik semula
+	# senjata sementara yang dilewati saat menggeser tidak dihitung: "sebelumnya" = sebelum roda dibuka
+	if _wheel_start_id != "" and weapons.current_id() != _wheel_start_id:
+		weapons.prev_id = _wheel_start_id
 
 ## Menentukan arah drag roda senjata (0=Atas, 1=Bawah, 2=Kanan, 3=Kiri) dan langsung mengganti senjata.
 func apply_weapon_wheel_drag(drag: Vector2) -> int:
@@ -437,7 +544,7 @@ func is_perfect_block_window() -> bool:
 		return false
 	if Progress.has_mutator("god_shield") and bool(Progress.mutator_cfg().shield_always_perfect):
 		return true
-	return _raise_t <= _perfect_window()
+	return _raise_perfect and _raise_t <= _perfect_window()
 
 func _src_in_front(src: Node) -> bool:
 	if not (src is Node2D):
@@ -451,7 +558,12 @@ func _block(dmg: float, src: Node, heavy := false) -> String:
 	var cost := dmg * mult
 	block_flash = 0.15
 	var god_sh := Progress.has_mutator("god_shield")
-	var perfect := (god_sh and bool(Progress.mutator_cfg().shield_always_perfect)) or (_raise_t <= _perfect_window())
+	var perfect := is_perfect_block_window()
+	if perfect:
+		# berhasil = langsung siap lagi: combo beruntun (mis. Duelist) bisa di-blok sempurna terus,
+		# sedangkan spam tetap terhukum lewat angkatan yang meleset
+		_perfect_landed = true
+		_perfect_cd = 0.0
 	Stats.on_block(perfect)
 	if perfect or god_sh:   # blok sempurna atau Perisai Dewa: gratis
 		cost = 0.0
@@ -537,12 +649,24 @@ func _throw_grenade() -> void:
 	_throw_cd = cfg.throw_cooldown
 	Sfx.play("throw", -6.0)
 
-## Klik kanan = tebas pisau. x3 pada musuh yang terhuyung/stun; kill pisau pasti menjatuhkan amunisi.
-## Klik kanan saat klik kiri ditahan = perisai, bukan tebasan.
-func _handle_melee_input() -> void:
-	var shield_gesture := Input.is_action_pressed("shoot") and Input.is_action_pressed("block")
-	if Input.is_action_just_pressed("melee") and not shield_gesture:
+## Tombol Pisau (C / Mouse 4) = tebas pisau. x3 pada musuh yang terhuyung/stun; kill pisau pasti menjatuhkan amunisi.
+## Saat perisai SUDAH terangkat (was_up), Tembak atau Pisau = tebas balik: perisai turun, menebas,
+## terbuka sebentar (shield_counter_recover), lalu perisai naik lagi sendiri bila tombolnya masih ditahan.
+func _handle_melee_input(was_up: bool) -> void:
+	if shield_up and was_up and (Input.is_action_just_pressed("shoot") or Input.is_action_just_pressed("melee")):
+		_shield_counter()
+		return
+	if Input.is_action_just_pressed("melee"):
 		_do_melee()
+
+func _shield_counter() -> void:
+	if _melee_cd > 0.0 or dashing:
+		return
+	shield_up = false
+	_regen_delay = float(Progress.shield_stats().delay)
+	_counter_t = float(cfg.shield_counter_recover)
+	_auto_raise = true
+	_do_melee()
 
 func _do_melee() -> void:
 	if _melee_cd > 0.0 or dashing or shield_up:

@@ -310,7 +310,8 @@ func _build_campaign() -> void:
 		var r1 := HBoxContainer.new()
 		r1.add_theme_constant_override("separation", 6)
 		_main.add_child(r1)
-		if Progress.has_checkpoint():
+		var retry_same := died_in_boss and Progress.has_boss_checkpoint() and Progress.boss_checkpoint_wave() == Progress.checkpoint_wave()
+		if Progress.has_checkpoint() and not retry_same:   # sudah diwakili tombol "Coba lagi boss"
 			_btn(r1, "Lanjut checkpoint (W%d)" % Progress.checkpoint_wave(), _continue, Color("5eb8ff"))
 		_btn(r1, "Ulangi dari awal", _ask_restart)
 		_btn(_main, "Menu utama", _menu)

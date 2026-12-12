@@ -1,6 +1,6 @@
 extends CanvasLayer
 ## Panel Mode Develop (F3) — khusus sesi Mode Develop (terpisah total dari mode normal):
-## uang/granat/amunisi/Murka tak terbatas, kebal, spawn/despawn dummy kroco kebal mati,
+## uang/granat/amunisi/Murka tak terbatas, anti-mati (kena damage tapi HP tak habis), spawn/despawn dummy kroco kebal mati,
 ## lompat wave, lawan boss, upgrade instan, ganti kesulitan. Checkpoint asli tidak pernah tersentuh.
 
 const UI := preload("res://scripts/ui/ui_util.gd")
@@ -114,8 +114,10 @@ func _process(_delta: float) -> void:
 	var p := _player()
 	if p == null:
 		return
-	if Progress.dev_god:
-		p.health.grant_invulnerability(0.5)
+	# Kebal mati: tetap kena damage (bisa uji parry/blok sempurna), tapi HP tidak pernah habis.
+	# Saat HP tinggal 1 diisi penuh lagi supaya pengujian bisa lanjut.
+	p.health.floor_hp = 1.0 if Progress.dev_god else 0.0
+	if Progress.dev_god and p.health.current <= 1.01:
 		p.health.heal(p.health.max_health)
 	if Progress.dev_grenades:
 		_fill_grenades(p)
@@ -293,7 +295,7 @@ func _rebuild() -> void:
 	_toggle("Uang tak terbatas", func(): return Progress.dev_money, func(v): Progress.dev_money = v)
 	_toggle("Granat tak terbatas", func(): return Progress.dev_grenades, func(v): Progress.dev_grenades = v)
 	_toggle("Amunisi tak terbatas", func(): return Progress.dev_ammo, func(v): Progress.dev_ammo = v)
-	_toggle("Kebal (HP tidak berkurang)", func(): return Progress.dev_god, func(v): Progress.dev_god = v)
+	_toggle("Anti-mati (kena damage, HP tak habis)", func(): return Progress.dev_god, func(v): Progress.dev_god = v)
 	_toggle("Murka tak terbatas", func(): return Progress.dev_fury, func(v): Progress.dev_fury = v)
 	_row_buttons([["Isi HP", _heal], ["Isi amunisi", func(): _fill_ammo(_player())],
 		["Isi granat", func(): _fill_grenades(_player())],

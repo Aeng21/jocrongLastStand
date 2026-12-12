@@ -1,5 +1,6 @@
 extends SceneTree
-## Tes perisai, kontrol baru (kiri tembak, kanan pisau, kiri+kanan perisai, Q heal) dan petunjuk boss.
+## Tes perisai, kontrol (kiri tembak, tahan kanan perisai, kiri saat perisai = tebas balik, C pisau, Q heal),
+## blok sempurna anti-spam, ketuk Spasi = senjata sebelumnya, gerak lambat roda senjata, dan petunjuk boss.
 ## Jalankan: Godot --headless --path . --script res://tests/shield.gd
 
 var fails := 0
@@ -14,6 +15,14 @@ func check(name: String, cond: bool) -> void:
 
 func wait(t: float) -> void:
 	await create_timer(t).timeout
+
+## Tunggu dalam waktu nyata (tidak ikut Engine.time_scale / gerak lambat).
+func wait_real(t: float) -> void:
+	await create_timer(t, true, false, true).timeout
+
+func frames(n: int) -> void:
+	for i in n:
+		await physics_frame
 
 func spawn(id: String, x: float):
 	var e = waves.SCRIPTS[id].new()
@@ -40,15 +49,18 @@ func reset_player() -> void:
 	player.shield_lock = 0.0
 	player.stun_t = 0.0
 	player.shield_meter = 100.0
+	player._perfect_cd = 0.0
+	player._perfect_pending = false
+	player._counter_t = 0.0
+	player._auto_raise = false
 	Input.action_release("shoot")
 	Input.action_release("melee")
 	Input.action_release("block")
 	Input.action_release("weapon_wheel")
 
-## Angkat perisai lewat input sungguhan (kiri + kanan), lalu tunggu sampai di luar jendela blok sempurna.
+## Angkat perisai lewat input sungguhan (tahan kanan), lalu tunggu sampai di luar jendela blok sempurna.
 func raise_shield() -> void:
 	Input.action_press("block")
-	Input.action_press("shoot")
 	await wait(0.4)
 
 func lower_shield() -> void:
@@ -68,6 +80,10 @@ func _initialize() -> void:
 	await test_inputs()
 	await test_shield()
 	await test_controls()
+	await test_counter_slash()
+	await test_perfect_anti_spam()
+	await test_quick_swap()
+	await test_wheel_slow()
 	await test_bosses()
 	test_hints()
 	test_shield_upgrades()
@@ -88,8 +104,8 @@ func test_inputs() -> void:
 	print("--- pemetaan input ---")
 	check("aksi parry sudah dihapus", not InputMap.has_action("parry"))
 	check("klik kiri = tembak", _has_event("shoot", 0, MOUSE_BUTTON_LEFT))
-	check("klik kanan = pisau (C tidak dipakai lagi)", _has_event("melee", 0, MOUSE_BUTTON_RIGHT) and not _has_event("melee", KEY_C, 0))
-	check("klik kanan (bersama klik kiri) = perisai", _has_event("block", 0, MOUSE_BUTTON_RIGHT))
+	check("pisau = C + Mouse 4, bukan klik kanan", _has_event("melee", KEY_C, 0) and _has_event("melee", 0, MOUSE_BUTTON_XBUTTON1) and not _has_event("melee", 0, MOUSE_BUTTON_RIGHT))
+	check("perisai = klik kanan saja", _has_event("block", 0, MOUSE_BUTTON_RIGHT) and not _has_event("block", 0, MOUSE_BUTTON_LEFT))
 	check("Spasi = mode pilih senjata (drag), E = lempar granat & dagang", _has_event("weapon_wheel", KEY_SPACE, 0) and _has_event("throw_grenade", KEY_E, 0) and _has_event("interact", KEY_E, 0) and not _has_event("weapon_wheel", 0, MOUSE_BUTTON_RIGHT))
 	check("heal dipindah ke Q", _has_event("item_heal", KEY_Q, 0) and not _has_event("item_heal", KEY_F, 0))
 	check("Q tidak lagi dipakai untuk pisau", not _has_event("melee", KEY_Q, 0))
@@ -101,7 +117,7 @@ func test_shield() -> void:
 	var e = spawn("basic", 700)
 	e.stun_left = 99.0
 	await raise_shield()
-	check("kiri+kanan sekaligus mengangkat perisai", player.shield_up)
+	check("tahan klik kanan saja mengangkat perisai", player.shield_up)
 	var mags_before: int = player.weapons.mags[player.weapons.current_id()]
 	await wait(0.3)
 	check("saat perisai terangkat tidak menembak (peluru tetap)", player.weapons.mags[player.weapons.current_id()] == mags_before)
@@ -158,7 +174,6 @@ func test_shield() -> void:
 	arena.add_child(front)
 	front.global_position = Vector2(player.global_position.x - 40.0, player.global_position.y)
 	Input.action_press("block")
-	Input.action_press("shoot")
 	await physics_frame
 	await physics_frame
 	var m1: float = player.shield_meter
@@ -202,7 +217,6 @@ func test_shield() -> void:
 	await wait(1.2)
 	check("terhuyung berakhir setelah sekitar 1 detik", player.stun_t <= 0.0)
 	Input.action_press("block")
-	Input.action_press("shoot")
 	await wait(0.3)
 	check("perisai tidak bisa diangkat selama terkunci", not player.shield_up)
 	await lower_shield()
@@ -244,14 +258,14 @@ func test_controls() -> void:
 	await wait(0.08)
 	Input.action_release("melee")
 	await wait(0.08)
-	check("klik kanan = tebas pisau", e.health.current < hp)
-	# kiri+kanan = perisai, dan TIDAK menebas & TIDAK membuka roda senjata
+	check("tombol pisau (C) = tebas pisau", e.health.current < hp)
+	# tahan kanan = perisai, dan TIDAK menebas & TIDAK membuka roda senjata
 	hp = e.health.current
 	player._melee_cd = 0.0
 	await raise_shield()
-	check("kiri+kanan (perisai) tidak membuka roda senjata", not player.weapon_wheel_open)
+	check("perisai tidak membuka roda senjata", not player.weapon_wheel_open)
 	await lower_shield()
-	check("kiri+kanan (perisai) tidak ikut menebas", e.health.current == hp)
+	check("mengangkat perisai tidak ikut menebas", e.health.current == hp)
 	# klik kanan ditahan => membuka roda senjata, tidak menembak, drag langsung ganti senjata, lepas langsung hilang
 	waves.phase = "fighting"   # saat jeda Spasi = mulai wave, roda senjata baru aktif saat bertarung
 	waves.queue.append("basic")   # antrean tak kosong + spawn ditahan: wave tidak dianggap selesai
@@ -312,6 +326,246 @@ func test_controls() -> void:
 	ev_up.pressed = false
 	Input.parse_input_event(ev_up)
 	check("tombol heal (Q) memulihkan HP", player.health.current > 50.0 and player.inventory.count("heal") == 0)
+
+## Masuk fase bertarung (roda senjata hanya aktif saat bertarung; saat jeda Spasi = mulai wave).
+func _fighting(on: bool) -> void:
+	if on:
+		waves.phase = "fighting"
+		waves.queue.append("basic")
+		waves._spawn_cd = 99999.0
+	else:
+		waves.queue.clear()
+		waves.phase = "intermission"
+
+func test_counter_slash() -> void:
+	print("--- tebas balik dari perisai ---")
+	await cleanup()
+	reset_player()
+	var w = player.weapons
+	w.mags[w.current_id()] = 5
+	w.cooldown = 0.0
+	var e = spawn("basic", player.global_position.x - 30.0)   # kursor headless di kiri: musuh di depan
+	e.stun_left = 99.0
+	e.cd = 99.0
+	await physics_frame
+	e.health.max_health = 5000.0
+	e.health.current = 5000.0
+	var hp: float = e.health.current
+	player._melee_cd = 0.0
+	await raise_shield()
+	Input.action_press("shoot")
+	await frames(2)
+	check("klik kiri saat perisai terangkat = tebas pisau", e.health.current < hp)
+	check("tebas balik menurunkan perisai sebentar", not player.shield_up and player._counter_t > 0.0)
+	check("tebas balik tidak menembakkan peluru", w.mags[w.current_id()] == 5)
+	Input.action_release("shoot")
+	await wait(0.35)
+	check("perisai naik lagi sendiri karena kanan masih ditahan", player.shield_up)
+	check("perisai yang naik sendiri tidak memberi blok sempurna", not player.is_perfect_block_window())
+	await lower_shield()
+	await wait(0.4)
+	check("kanan dilepas: perisai tetap turun", not player.shield_up)
+	await cleanup()
+
+## Angkat perisai sebentar (ketuk kanan) lalu turunkan; kembalikan apakah angkatan itu berhak blok sempurna.
+func _tap_block(hold_frames := 2, gap_frames := 2) -> bool:
+	Input.action_press("block")
+	await frames(hold_frames)
+	var eligible: bool = player._raise_perfect and player.shield_up
+	Input.action_release("block")
+	await frames(gap_frames)
+	return eligible
+
+func test_perfect_anti_spam() -> void:
+	print("--- blok sempurna anti-spam ---")
+	await cleanup()
+	reset_player()
+	var front := Node2D.new()
+	arena.add_child(front)
+	front.global_position = Vector2(player.global_position.x - 40.0, player.global_position.y)
+	# angkatan pertama yang 'siap' berhak blok sempurna
+	check("angkatan pertama (siap) berhak blok sempurna", await _tap_block())
+	# spam ketuk kanan: perisai tetap naik, tapi tidak pernah berhak blok sempurna
+	var any_eligible := false
+	var all_raised := true
+	for i in 6:
+		Input.action_press("block")
+		await frames(2)
+		all_raised = all_raised and player.shield_up
+		any_eligible = any_eligible or player._raise_perfect
+		Input.action_release("block")
+		await frames(3)
+	check("spam perisai: perisai tetap naik tiap ditekan", all_raised)
+	check("spam perisai: tidak ada angkatan yang berhak blok sempurna", not any_eligible)
+	# serangan pas setelah spam: blok biasa (memakan meter), bukan sempurna
+	Input.action_press("block")
+	await frames(2)
+	var m0: float = player.shield_meter
+	var res: String = player.receive_attack(10.0, front, true)
+	check("serangan saat spam: diblok tapi BUKAN sempurna (meter berkurang)", res == "blocked" and player.shield_meter < m0 - 5.0)
+	Input.action_release("block")
+	await frames(2)
+	# menunggu > jeda meleset: angkatan baru siap & sempurna
+	await wait(1.1)
+	check("PARRY siap lagi setelah jeda (HUD)", player.perfect_ready())
+	Input.action_press("block")
+	await frames(2)
+	m0 = player.shield_meter
+	player.health._invuln_left = 0.0
+	res = player.receive_attack(10.0, front, true)
+	check("angkat tepat setelah siap: blok sempurna (meter utuh)", res == "blocked" and player.shield_meter >= m0 - 0.5)
+	await wait(0.3)
+	Input.action_release("block")
+	await frames(2)
+	check("blok sempurna yang berhasil: langsung siap lagi (tanpa jeda)", player.perfect_ready())
+	# combo beruntun (seperti Duelist, jeda ~0,4 dtk): angkat lagi segera setelah sempurna -> sempurna lagi
+	Input.action_press("block")
+	await frames(2)
+	m0 = player.shield_meter
+	player.health._invuln_left = 0.0
+	res = player.receive_attack(10.0, front, true)
+	check("combo: blok sempurna ke-2 beruntun tetap sempurna", res == "blocked" and player.shield_meter >= m0 - 0.5)
+	Input.action_release("block")
+	await frames(2)
+	Input.action_press("block")
+	await frames(2)
+	m0 = player.shield_meter
+	player.health._invuln_left = 0.0
+	res = player.receive_attack(10.0, front, true)
+	check("combo: blok sempurna ke-3 beruntun tetap sempurna", res == "blocked" and player.shield_meter >= m0 - 0.5)
+	Input.action_release("block")
+	await frames(2)
+	# meleset: angkat tanpa ada serangan -> 0,6 dtk kemudian (lewat jeda 0,5 tapi < 1 dtk) belum siap
+	await wait(1.1)
+	reset_player()
+	check("angkat tanpa serangan (meleset) masih berhak saat diangkat", await _tap_block(12, 2))
+	await wait(0.45)
+	check("setelah meleset: lewat 0,5 dtk belum siap (hukuman 1 dtk)", not player.perfect_ready())
+	check("setelah meleset: angkatan baru tidak berhak blok sempurna", not await _tap_block())
+	await wait(1.1)
+	check("setelah jeda hukuman habis: siap lagi", player.perfect_ready() and await _tap_block())
+	front.queue_free()
+	await cleanup()
+
+func test_quick_swap() -> void:
+	print("--- ketuk Spasi = senjata sebelumnya ---")
+	await cleanup()
+	reset_player()
+	var w = player.weapons
+	var st = root.get_node("Settings")
+	st.slots = ["handgun", "shotgun", "tmp", "sniper"]
+	st.slots_changed.emit()
+	_fighting(true)
+	w.switch_to(w.ids.find("tmp"))
+	w.switch_to(w.ids.find("shotgun"))
+	check("ganti biasa mencatat senjata sebelumnya", w.prev_id == "tmp")
+	Input.action_press("weapon_wheel")
+	await frames(2)
+	Input.action_release("weapon_wheel")
+	await frames(2)
+	check("ketuk Spasi: kembali ke senjata sebelumnya (TMP)", w.current_id() == "tmp")
+	Input.action_press("weapon_wheel")
+	await frames(2)
+	Input.action_release("weapon_wheel")
+	await frames(2)
+	check("ketuk lagi: bolak-balik ke Shotgun", w.current_id() == "shotgun")
+	# drag melewati beberapa senjata: 'sebelumnya' = senjata sebelum roda dibuka
+	Input.action_press("weapon_wheel")
+	await frames(2)
+	player.apply_weapon_wheel_drag(Vector2(32, 0))    # tmp
+	player.apply_weapon_wheel_drag(Vector2(-32, 0))   # sniper
+	await wait_real(0.25)
+	Input.action_release("weapon_wheel")
+	await frames(2)
+	check("drag roda: senjata terpilih Sniper", w.current_id() == "sniper")
+	check("drag roda: senjata sebelumnya = sebelum roda dibuka (Shotgun), bukan yang dilewati", w.prev_id == "shotgun")
+	Input.action_press("weapon_wheel")
+	await frames(2)
+	Input.action_release("weapon_wheel")
+	await frames(2)
+	check("ketuk setelah drag: kembali ke Shotgun", w.current_id() == "shotgun")
+	# tahan lama tanpa geser = bukan ketuk (tidak ganti senjata)
+	Input.action_press("weapon_wheel")
+	await wait_real(0.35)
+	Input.action_release("weapon_wheel")
+	await frames(2)
+	check("tahan lama tanpa geser: tidak ganti senjata", w.current_id() == "shotgun")
+	# Spasi ditahan, roda ditutup perisai lalu terbuka lagi: lepas cepat sesudahnya BUKAN ketuk
+	Input.action_press("weapon_wheel")
+	await wait_real(0.1)
+	Input.action_press("block")
+	await frames(3)
+	Input.action_release("block")
+	await frames(3)
+	check("roda terbuka lagi setelah perisai turun (Spasi masih ditahan)", player.weapon_wheel_open)
+	Input.action_release("weapon_wheel")
+	await frames(2)
+	check("lepas setelah roda terbuka lagi: tidak dianggap ketuk (senjata tetap)", w.current_id() == "shotgun")
+	player._perfect_cd = 0.0
+	# saat jeda antar-wave Spasi = mulai wave, bukan ganti senjata
+	_fighting(false)
+	waves._intermission_t = 0.0   # jeda awal: Spasi belum memulai wave
+	Input.action_press("weapon_wheel")
+	await frames(2)
+	Input.action_release("weapon_wheel")
+	await frames(2)
+	check("saat jeda: ketuk Spasi tidak ganti senjata", w.current_id() == "shotgun")
+	waves._intermission_t = 5.0
+	await cleanup()
+
+func test_wheel_slow() -> void:
+	print("--- gerak lambat roda senjata ---")
+	await cleanup()
+	reset_player()
+	_fighting(true)
+	var lo := float(player.cfg.wheel_slow_scale)
+	Input.action_press("weapon_wheel")
+	await frames(2)
+	check("baru ditekan (masih mungkin ketuk): waktu belum melambat", is_equal_approx(Engine.time_scale, 1.0))
+	await wait_real(0.4)
+	check("ditahan: waktu melambat (%.2f)" % Engine.time_scale, absf(Engine.time_scale - lo) < 0.02)
+	await wait_real(1.3)
+	check("lewat batas 1 dtk: kembali normal walau masih ditahan (%.2f)" % Engine.time_scale, is_equal_approx(Engine.time_scale, 1.0))
+	Input.action_release("weapon_wheel")
+	await frames(2)
+	# geser mouse langsung memicu lambat; dilepas = langsung normal
+	Input.action_press("weapon_wheel")
+	await frames(2)
+	player._wheel_max_drag = 30.0
+	await wait_real(0.2)
+	check("geser: waktu melambat", Engine.time_scale < 0.5)
+	Input.action_release("weapon_wheel")
+	await frames(2)
+	check("lepas: waktu langsung normal", is_equal_approx(Engine.time_scale, 1.0))
+	# angkat perisai saat roda terbuka: roda tutup & waktu normal
+	Input.action_press("weapon_wheel")
+	await wait_real(0.4)
+	Input.action_press("block")
+	await frames(3)
+	check("angkat perisai: roda tertutup & waktu normal", not player.weapon_wheel_open and is_equal_approx(Engine.time_scale, 1.0))
+	Input.action_release("block")
+	Input.action_release("weapon_wheel")
+	await frames(2)
+	# efek hit-stop/gerak lambat dimatikan pemain: roda tidak melambat
+	var st = root.get_node("Settings")
+	st.hit_fx = false
+	Input.action_press("weapon_wheel")
+	await wait_real(0.4)
+	check("hit_fx mati: roda tidak memperlambat waktu", is_equal_approx(Engine.time_scale, 1.0))
+	Input.action_release("weapon_wheel")
+	await frames(2)
+	st.hit_fx = true
+	# dijeda (Esc) saat roda terbuka: waktu kembali normal
+	Input.action_press("weapon_wheel")
+	await wait_real(0.4)
+	paused = true
+	await wait_real(0.1)
+	check("game dijeda saat roda terbuka: waktu normal lagi", is_equal_approx(Engine.time_scale, 1.0))
+	paused = false
+	Input.action_release("weapon_wheel")
+	await frames(3)
+	_fighting(false)
+	await cleanup()
 
 func test_bosses() -> void:
 	print("--- boss tanpa parry ---")

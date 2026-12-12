@@ -1,5 +1,5 @@
 extends Node
-## Tutorial lengkap (F8): 14 langkah di arena biasa tanpa wave. Tiap langkah selesai otomatis saat
+## Tutorial lengkap (F8): 13 langkah di arena biasa tanpa wave. Tiap langkah selesai otomatis saat
 ## syaratnya terpenuhi (penghitung dari Stats.tutorial_event). Pemain tidak bisa mati (player.gd).
 ## Bisa dilewati / diulang lewat menu jeda. Teks tombol selalu dari Settings.action_text (ikut rebind).
 ## Tampilan kotak instruksi = dasar; versi final: docs/prompt_antigravity_visual.md bagian V8.
@@ -42,32 +42,30 @@ var _done_goals := {}
 func _k(action: String) -> String:
 	return Settings.action_text(action)
 
-## Definisi 14 langkah: judul, teks, sasaran {kejadian: jumlah}, dan nama fungsi persiapan/tiap-frame.
+## Definisi 13 langkah: judul, teks, sasaran {kejadian: jumlah}, dan nama fungsi persiapan/tiap-frame.
 func steps() -> Array:
 	return [
 		{"title": "Gerak, lompat, jongkok", "goals": {"crouch": 1, "climb": 1}, "setup": "",
 			"text": "[%s]/[%s] gerak, [%s] lompat (tahan = lebih tinggi), [%s] jongkok.\nJongkok sekali, lalu naik tangga platform sampai paling atas." % [_k("move_left"), _k("move_right"), _k("jump"), _k("crouch")]},
 		{"title": "Dash", "goals": {"dodge": 3}, "setup": "", "tick": "_tick_bullets",
 			"text": "[%s] = dash. Selama dash kamu KEBAL.\nDash menembus 3 peluru merah yang datang." % _k("dash")},
-		{"title": "Menembak & headshot", "goals": {"headshots": 3}, "setup": "_setup_target",
-			"text": "Klik kiri menembak ke arah mouse. Bidik KEPALA boneka (bagian atas):\nheadshot lebih sakit dan membuat musuh terhuyung. 3 headshot."},
 		{"title": "Reload & amunisi", "goals": {"reload": 1, "pickup_ammo": 1}, "setup": "_setup_ammo",
 			"text": "[%s] = reload. Amunisi TERBATAS: ambil kotak amunisi yang dijatuhkan musuh.\nKalau lama tidak dapat, amunisi dijamin jatuh. Reload sekali, lalu ambil amunisi." % _k("reload")},
 		{"title": "Ganti senjata", "goals": {"fired_handgun": 1, "fired_tmp": 1, "fired_shotgun": 1, "fired_sniper": 1}, "setup": "_setup_target",
-			"text": "Tombol [1]-[4], roda mouse, atau tahan [%s] + geser mouse untuk ganti senjata.\nTembakkan keempat senjata: Handgun, TMP, Shotgun, Sniper." % _k("weapon_wheel")},
+			"text": "Klik kiri menembak ke arah mouse. Ganti senjata: tombol [1]-[4] atau roda mouse.\nTahan [%s] + geser mouse = roda senjata (waktu melambat sebentar). Ketuk [%s] = kembali ke senjata sebelumnya.\nTembakkan keempat senjata: Handgun, TMP, Shotgun, Sniper." % [_k("weapon_wheel"), _k("weapon_wheel")]},
 		{"title": "Pisau", "goals": {"knife_kills": 1}, "setup": "_setup_knife", "tick": "_tick_stagger",
-			"text": "Klik kanan = tebas pisau. Damage x3 ke musuh yang TERHUYUNG (bintang kuning berputar).\nKill dengan pisau selalu menjatuhkan amunisi. Bunuh boneka yang terhuyung dengan pisau."},
+			"text": "[%s] = tebas pisau. Damage x3 ke musuh yang TERHUYUNG (bintang kuning berputar).\nKill dengan pisau selalu menjatuhkan amunisi. Bunuh boneka yang terhuyung dengan pisau." % _k("melee")},
 		{"title": "Perisai", "goals": {"blocks": 3}, "setup": "_setup_attacker",
-			"text": "Tahan klik kiri + kanan = PERISAI (menahan serangan dari depan).\nTiap blok memakan meter perisai; meter kosong = perisai pecah. Tahan 3 serangan."},
+			"text": "Tahan [%s] = PERISAI (menahan serangan dari depan).\nSaat perisai terangkat, [%s] = TEBAS BALIK: perisai turun sebentar lalu naik lagi selama tombol perisai masih ditahan.\nTiap blok memakan meter perisai; meter kosong = perisai pecah. Tahan 3 serangan." % [_k("block"), _k("shoot")]},
 		{"title": "Tanda warna serangan", "goals": {"blocks": 2, "dodge": 1}, "setup": "_setup_warden", "timeout": 35.0,
 			"text": "PINK = bisa diblok.  ORANYE = bisa diblok tapi memakan 3x meter.\nMERAH = TIDAK bisa diblok: hindari dengan dash/lompat. Blok 2 serangan, hindari 1 dengan dash."},
 		{"title": "Blok sempurna", "goals": {"perfect_blocks": 3}, "setup": "_setup_attacker",
-			"text": "Angkat perisai TEPAT sebelum serangan kena (0,15 detik) = BLOK SEMPURNA:\ngratis tanpa memakan meter, dan mengisi bar Murka. Lakukan 3 kali."},
+			"text": "Angkat perisai TEPAT sebelum serangan kena (0,15 detik) = BLOK SEMPURNA:\ngratis tanpa memakan meter, dan mengisi bar Murka. Spam perisai TIDAK memberi blok sempurna:\ntunggu tanda PARRY di bar perisai menyala, lalu angkat pas waktunya. Lakukan 3 kali."},
 		{"title": "Item", "goals": {"heals": 1, "frags": 1, "flashes": 1}, "setup": "_setup_items",
 			"text": "[%s] = heal 35%%.  [%s] = lempar granat ke arah mouse.  [%s] = ganti frag / flash.\nFrag meledak, flash membuat musuh pingsan. Pakai ketiganya." % [_k("item_heal"), _k("throw_grenade"), _k("grenade_swap")]},
 		{"title": "Mode Murka", "goals": {"fury_activations": 1, "fury_slash": 1, "fury_combo": 1, "fury_slam": 1, "fury_spin": 1, "fury_chain": 1},
 			"setup": "_setup_fury", "tick": "_tick_fury",
-			"text": "Bar Murka terisi dari bertarung. Sudah penuh: tekan [%s]!\nKlik kiri tebas (3x beruntun = combo), di udara tahan [%s] + klik kiri = hantam tanah,\nklik kiri + kanan = putaran, klik kanan = tarik rantai." % [_k("ulti"), _k("crouch")]},
+			"text": "Bar Murka terisi dari bertarung. Sudah penuh: tekan [%s]!\nKlik kiri tebas (3x beruntun = combo), di udara tahan [%s] + klik kiri = hantam tanah,\n[%s] + [%s] = putaran, [%s] = tarik rantai." % [_k("ulti"), _k("crouch"), _k("shoot"), _k("block"), _k("block")]},
 		{"title": "Bazoka", "goals": {"bazookas": 1}, "setup": "_setup_bazooka",
 			"text": "Bazoka dijual merchant setelah boss kedua. Sekali pakai: kena LANGSUNG = mati seketika,\nbahkan boss. [%s] angkat, tunggu siap, klik kiri tembak. Ini gratis, coba sekarang." % _k("bazooka")},
 		{"title": "Uang, merchant, checkpoint", "goals": {"pickup_cash": 1, "shop_opens": 1, "spend": 1}, "setup": "_setup_money",
@@ -122,7 +120,7 @@ func _build_ui() -> void:
 	var esc_p := PAGES._pill(hdr, "[ESC] Lewati / Ulangi", Color("9aa8bd"), Color(0.04, 0.05, 0.09, 0.9), Color(0.28, 0.36, 0.48, 0.8), 7)
 	esc_p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	# Bar progres 14 langkah
+	# Bar progres 13 langkah
 	var pbg := ColorRect.new()
 	pbg.color = Color(0.03, 0.04, 0.07, 0.92)
 	pbg.custom_minimum_size = Vector2(0, 3)
@@ -171,6 +169,9 @@ func _add_keycap(parent: Node, key_txt: String, is_mouse := false) -> void:
 	l.add_theme_font_override("font", UI.title_font())
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
+## Nama tombol mouse (Settings.event_text) -> ikon keycap mouse.
+const MOUSE_CAPS := {"Klik Kiri": "LMB", "Klik Kanan": "RMB", "Klik Tengah": "MMB", "Mouse 4": "M4", "Mouse 5": "M5"}
+
 func _extract_keys(txt: String) -> Array:
 	var out: Array = []
 	var pos := 0
@@ -181,7 +182,7 @@ func _extract_keys(txt: String) -> Array:
 		var b := txt.find("]", a + 1)
 		if b < 0:
 			break
-		var tok := txt.substr(a + 1, b - a - 1)
+		var tok := String(MOUSE_CAPS.get(txt.substr(a + 1, b - a - 1), txt.substr(a + 1, b - a - 1)))
 		if tok != "" and tok.length() <= 14 and not out.has(tok):
 			out.append(tok)
 		pos = b + 1
@@ -236,7 +237,7 @@ func _refresh() -> void:
 		kl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		for k in keys:
 			var ks := String(k)
-			_add_keycap(_keys_row, ks, ks in ["LMB", "RMB", "LMB+RMB"])
+			_add_keycap(_keys_row, ks, ks in ["LMB", "RMB", "LMB+RMB", "MMB", "M4", "M5"])
 
 	# Bangun pil sasaran dengan animasi centang saat baru selesai!
 	UI.clear(_goals_row)

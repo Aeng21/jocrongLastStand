@@ -22,6 +22,10 @@ var title_music := "start_game"
 var hit_fx := true   # hit-stop & gerak lambat (F11)
 var player_skin := "chicken"   # "chicken" | "zoro" | "leon"
 var bindings := {}   # aksi -> daftar event tersimpan (hanya aksi yang diubah pemain)
+## Versi skema kontrol. v2: perisai = tahan klik kanan saja, pisau = C / Mouse 4 (dulu kanan = pisau, kiri+kanan = perisai).
+const CONTROLS_VERSION := 2
+## Aksi yang artinya berubah di v2: simpanan lama untuk aksi ini dibuang (kembali ke bawaan baru).
+const _V2_RESET := ["melee", "block"]
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -49,6 +53,7 @@ func save_settings() -> void:
 	var cf := ConfigFile.new()
 	for action in bindings:
 		cf.set_value("bindings", action, bindings[action])
+	cf.set_value("controls", "version", CONTROLS_VERSION)
 	cf.set_value("loadout", "slots", slots)
 	cf.set_value("audio", "volume", volume)
 	cf.set_value("audio", "bgm_volume", bgm_volume)
@@ -224,9 +229,12 @@ func _apply_events(action: String, events: Array) -> void:
 func _load_bindings(cf: ConfigFile) -> void:
 	if not cf.has_section("bindings"):
 		return
+	var old_scheme := int(cf.get_value("controls", "version", 1)) < CONTROLS_VERSION
 	for action in cf.get_section_keys("bindings"):
 		if not InputMap.has_action(action):
 			continue
+		if old_scheme and action in _V2_RESET:
+			continue   # skema lama (kanan = pisau & perisai): pakai bawaan baru
 		var evs: Array = []
 		for d in cf.get_value("bindings", action, []):
 			var ev := _dict_to_ev(d)
@@ -304,25 +312,8 @@ func event_text(ev: InputEvent) -> String:
 		return "Mouse %d" % ev.button_index
 	return "?"
 
-## True bila perisai memakai kombinasi bawaan (Tembak + tombol Perisai), bukan 1 tombol tunggal kustom.
-func is_block_combo() -> bool:
-	if not bindings.has("block"):
-		return true
-	var bp := primary_event("block")
-	if bp == null:
-		return true
-	var mp := primary_event("melee")
-	var sp := primary_event("shoot")
-	return (mp != null and _same(bp, mp)) or (sp != null and _same(bp, sp))
-
-## Teks tombol untuk ditampilkan di panel Pengaturan Tombol.
+## Teks tombol untuk ditampilkan di panel Pengaturan Tombol (utama / cadangan).
 func panel_action_text(action: String) -> String:
-	if action == "block" and is_block_combo():
-		var s := action_text("shoot")
-		var b := action_text("block")
-		if s == "Klik Kiri" and b == "Klik Kanan":
-			return "Klik Kiri + Kanan"
-		return "%s + %s" % [s, b]
 	return action_text(action, true)
 
 ## Teks semua tombol sebuah aksi, mis. "A / Kiri".

@@ -208,7 +208,7 @@ Nama tetap: tombol "Skin_<id>". JANGAN ubah logika kunci (Settings.set_player_sk
 TUGAS: rombak kotak instruksi tutorial dan boneka latihan.
 
 File tampilan: scripts/arena/tutorial.gd → _build_ui() dan _refresh(): kotak instruksi di atas layar
-("TUTORIAL 3/14 — judul", teks, daftar sasaran [x]/[ ] dengan hitungan). Buat panel yang rapi dengan
+("TUTORIAL 3/13 — judul", teks, daftar sasaran [x]/[ ] dengan hitungan). Buat panel yang rapi dengan
 ikon tombol keyboard/mouse (gambar tombol, isi teks dari Settings.action_text), animasi centang saat
 sasaran tercapai, dan transisi antar-langkah.
 Boneka latihan: musuh dengan is_dummy = true. Penanda boneka digambar di

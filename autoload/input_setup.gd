@@ -18,10 +18,11 @@ const KEYS := {
 	"throw_grenade": [KEY_E],       # ketuk = lempar granat langsung ke kursor (dekat pedagang: E = dagang)
 	"grenade_swap": [KEY_F],        # ganti jenis granat (frag <-> flash)
 	"interact": [KEY_E],            # ketuk dekat pedagang = dagang
-	"weapon_wheel": [KEY_SPACE],    # tahan Spasi + geser mouse = ganti senjata (saat jeda, Spasi = mulai wave)
+	"weapon_wheel": [KEY_SPACE],    # ketuk = senjata sebelumnya, tahan + geser mouse = roda senjata (saat jeda: mulai wave)
 	"next_wave": [KEY_SPACE],       # Spasi = mulai wave berikutnya (saat jeda)
 	"ulti": [KEY_V],                # aktifkan Mode Murka saat bar penuh
 	"bazooka": [KEY_G],             # angkat/simpan bazoka (klik kiri = tembak saat terangkat)
+	"melee": [KEY_C],               # tebas pisau tanpa perisai (Mouse 4 = cadangan)
 	"pause": [KEY_ESCAPE],
 	"debug_hurt": [KEY_F1],
 	"debug_heal": [KEY_F2],
@@ -30,8 +31,8 @@ const KEYS := {
 
 const MOUSE := {
 	"shoot": [MOUSE_BUTTON_LEFT],
-	"melee": [MOUSE_BUTTON_RIGHT],          # klik kanan = tebas pisau
-	"block": [MOUSE_BUTTON_RIGHT],          # klik kiri + kanan ditahan = perisai
+	"melee": [MOUSE_BUTTON_XBUTTON1],       # Mouse 4 = cadangan tombol pisau
+	"block": [MOUSE_BUTTON_RIGHT],          # tahan klik kanan = perisai (klik kiri saat perisai naik = tebas balik)
 	"weapon_next": [MOUSE_BUTTON_WHEEL_UP],
 	"weapon_prev": [MOUSE_BUTTON_WHEEL_DOWN],
 }
@@ -45,7 +46,7 @@ const REBINDABLE := [
 	["crouch", "Menunduk"],
 	["dash", "Dash"],
 	["shoot", "Tembak"],
-	["weapon_wheel", "Pilih senjata / Mulai wave"],
+	["weapon_wheel", "Ganti senjata / Mulai wave"],
 	["weapon_1", "Shortcut senjata 1 (Handgun/TMP)"],
 	["weapon_2", "Shortcut senjata 2 (Shotgun/Sniper)"],
 	["weapon_3", "Shortcut senjata 3 (TMP)"],
@@ -62,17 +63,19 @@ const REBINDABLE := [
 
 ## Keterangan tetap (tidak bisa diubah) yang ditampilkan di menu tombol.
 const INFO_LINES := [
-	"Perisai bawaan = tahan Klik Kiri + Kanan; jika diubah di atas, cukup tekan 1 tombol pilihanmu",
-	"Pilih senjata / Mulai wave: tahan + geser mouse saat bertarung; tekan saat jeda untuk mulai wave",
+	"Perisai: tahan tombolnya. Saat perisai terangkat, Tembak (Klik Kiri) = tebas pisau balik",
+	"Blok sempurna: angkat perisai tepat sebelum kena. Spam perisai tidak memberi blok sempurna",
+	"Ganti senjata: ketuk = kembali ke senjata sebelumnya, tahan + geser mouse = roda (waktu melambat sebentar)",
+	"Saat jeda antar-wave, tombol Ganti senjata = mulai wave berikutnya",
 	"Interaksi / Granat: dekat pedagang = dagang, selain itu = lempar granat",
 	"S dua kali = turun dari platform   |   Roda mouse = ganti senjata",
 	"Mode Murka: Klik Kiri = tebas kipas tepat ke arah mouse; di udara + S + Klik Kiri = hantam tanah",
-	"Mode Murka: Klik Kanan = tarik rantai   |   Kiri + Kanan = putaran   |   Dash = dash tebas",
+	"Mode Murka: tombol Perisai = tarik rantai   |   Tembak + Perisai = putaran   |   Dash = dash tebas",
 	"Esc = jeda   |   F11 = layar penuh",
 ]
 
 ## Aksi yang boleh berbagi tombol yang sama (tidak saling menukar saat diubah).
-const SHARED := [["melee", "block"], ["throw_grenade", "interact"], ["weapon_wheel", "next_wave"]]
+const SHARED := [["throw_grenade", "interact"], ["weapon_wheel", "next_wave"]]
 ## Pasangan aksi yang digabung jadi 1 baris di menu (selalu berubah bersamaan).
 const SYNCED := [["throw_grenade", "interact"], ["weapon_wheel", "next_wave"]]
 

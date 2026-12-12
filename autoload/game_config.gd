@@ -24,7 +24,7 @@ const PLAYER := {
 	"hit_knock": 200.0,
 	"throw_cooldown": 0.30,          # jeda singkat antar lemparan (cegah granat terlempar beruntun tanpa sengaja)
 	"grenade_max_range": 260.0,      # jarak lempar maksimum (px) ke titik kursor
-	# Perisai (tahan klik kiri + kanan): memblok serangan dari depan yang BUKAN bertanda merah.
+	# Perisai (tahan klik kanan): memblok serangan dari depan yang BUKAN bertanda merah.
 	"shield_max": 150.0,           # dasar; bisa di-upgrade di merchant (SHIELD_UPGRADES)
 	"shield_heavy_cost_mult": 3.0,   # serangan tubuh berat (charge, sweep, cambuk) biaya blok x ini
 	"shield_cost_mult": 2.0,         # biaya blok = damage serangan x ini (pukulan 10% = 20 meter)
@@ -35,7 +35,20 @@ const PLAYER := {
 	"shield_break_lock": 3.0,        # perisai tidak bisa dipakai setelah pecah
 	"shield_move_mult": 0.4,         # kecepatan gerak saat perisai terangkat
 	"shield_perfect_window": 0.15,   # blok tepat setelah diangkat = gratis ("blok sempurna")
-	"melee_damage": 60.0,         # pisau (klik kanan): bunuh kroco awal 1 tebasan; x3 pada musuh yang terhuyung/stun
+	# Anti-spam blok sempurna: perisai tetap bisa diangkat kapan saja, tapi jendela sempurna hanya
+	# didapat bila sudah lewat 'rearm' detik sejak angkatan sebelumnya. Angkat tanpa ada serangan yang
+	# kena di jendela itu (meleset) = siap lagi baru 'whiff' detik setelah diangkat.
+	"shield_perfect_rearm": 0.5,
+	"shield_perfect_whiff": 1.0,
+	"shield_counter_recover": 0.2,   # tebas balik dari perisai: jeda terbuka sebelum perisai naik lagi
+	# Ganti senjata (tombol weapon_wheel, bawaan Spasi): ketuk = senjata sebelumnya, tahan/geser = roda.
+	"wheel_tap_time": 0.2,           # dilepas sebelum ini (detik nyata) & geser < wheel_tap_dist = ketuk
+	"wheel_tap_dist": 10.0,
+	"wheel_slow_scale": 0.35,        # waktu melambat saat roda dipakai (bukan berhenti total)
+	"wheel_slow_max": 1.0,           # detik nyata maksimal melambat, lalu kembali normal walau masih ditahan
+	"wheel_slow_in": 0.08,           # transisi masuk / keluar (detik nyata)
+	"wheel_slow_out": 0.2,
+	"melee_damage": 60.0,         # pisau (C / Mouse 4, atau klik kiri saat perisai terangkat): bunuh kroco awal 1 tebasan; x3 pada musuh yang terhuyung/stun
 	"melee_boss_mult": 0.6,       # pisau ke boss lebih kecil (risiko dekat sudah besar; DPS-nya tetap di bawah TMP)
 	"melee_stagger_mult": 3.0,
 	"melee_reach": 44.0,
@@ -77,7 +90,7 @@ const FURY := {
 	# Dash tebas: dash saat Murka lebih jauh (360 px/dtk x 0,25 = 90 px), musuh yang dilewati kena.
 	"dash_slash_damage": 28.0, "dash_slash_duration": 0.25, "dash_slash_pad": 10.0,
 	"spin_damage": 45.0, "spin_radius": 105.0, "spin_cooldown": 0.9, "spin_time": 0.42,
-	# Putaran = klik kiri + kanan bersamaan; tarik rantai = klik kanan saja (ditunda both_grace detik
+	# Putaran = tembak + perisai (klik kiri + kanan) bersamaan; tarik rantai = tombol perisai saja (ditunda both_grace detik
 	# supaya klik kiri yang menyusul sedikit terlambat tetap dihitung putaran).
 	"both_grace": 0.09,
 	"chain_damage": 10.0, "chain_range": 230.0, "chain_cooldown": 2.5, "chain_time": 0.3, "chain_pull": 260.0,
@@ -96,6 +109,7 @@ const PICKUP_LIFE := {
 	"item": 150.0,   # durasi bertahan item di lantai (ammo/heal/frag/flash) dalam detik (2,5 menit)
 	"cash": 120.0,   # durasi bertahan uang di lantai dalam detik (2 menit)
 	"blink": 10.0,   # mulai berkedip sekian detik sebelum menghilang
+	"wave_fade": 4.0,   # saat ganti wave, sisa item di lantai berkedip sekian detik lalu hilang (animasi sama dgn habis waktu)
 }
 
 # Uang yang dijatuhkan musuh (dikali Balance.cash_mult: 1 + 0.008 * wave, x kesulitan).

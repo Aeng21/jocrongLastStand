@@ -490,7 +490,7 @@ func test_economy() -> void:
 	await wait(0.1)
 	Input.action_release("melee")
 	await wait(0.1)
-	check("pisau (klik kanan) menghantam musuh terhuyung x3", hp - e.health.current >= 80.0 or e.dead)
+	check("pisau (tombol C) menghantam musuh terhuyung x3", hp - e.health.current >= 80.0 or e.dead)
 	await cleanup()
 
 # ------------------------------------------------------------------ musuh baru & boss 2

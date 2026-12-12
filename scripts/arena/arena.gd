@@ -296,7 +296,9 @@ func _on_wave_started(n: int, boss: bool) -> void:
 	# item dipatok pada kondisi saat wave itu dimulai, jadi mati di wave berikutnya mengembalikan ke sini.
 	if n > 1 and (n - 1) % 5 == 0:
 		Progress.save_checkpoint(n, player)
-	if boss:   # "Coba lagi boss": kondisi persis saat boss dimulai
+	if boss:   # sampai di boss = checkpoint ikut maju ke boss (Lanjutkan tidak mengulang dari wave setelah boss sebelumnya)
+		Progress.save_checkpoint(n, player)
+		# "Coba lagi boss": kondisi persis saat boss dimulai (harus setelah save_checkpoint, yang menghapus boss_ckpt lama)
 		Progress.save_boss_checkpoint(n, player)
 	hud.show_message("BOSS WAVE %d" % n if boss else "WAVE %d" % n, 2.0)
 	update_area_time()
