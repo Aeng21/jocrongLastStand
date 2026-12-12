@@ -73,13 +73,33 @@ func _initialize() -> void:
 	await test_mirror()
 	await test_architect()
 	await test_perch()
+	await test_phase_during_stagger()
 	DirAccess.remove_absolute("user://test_settings.cfg")
 	print("SELESAI BOSS, gagal = %d" % fails)
 	quit(1 if fails > 0 else 0)
 
+## Regresi: fase pecah saat boss sedang terhuyung dulu membuat KEBAL permanen
+## (state dipaksa "stagger" sehingga transisi tidak pernah selesai).
+func test_phase_during_stagger() -> void:
+	reset_player()
+	for id in ["matron", "warden"]:
+		var b = spawn(id, 600.0)
+		await physics_frame
+		await physics_frame
+		b.stagger(2.0)
+		await physics_frame
+		b.take_hit(b.health.max_health, Vector2.RIGHT)
+		check(id + ": fase naik saat terhuyung", b.phase == 2)
+		await wait(2.5)
+		check(id + ": KEBAL hilang setelah transisi (_invuln=%.2f)" % b._invuln, b._invuln <= 0.0)
+		var hp: float = b.health.current
+		b.take_hit(50.0, Vector2.RIGHT)
+		check(id + ": bisa dilukai lagi", b.health.current < hp)
+		await cleanup()
+
 func test_roster() -> void:
 	print("--- urutan boss ---")
-	var want := {5: "warden", 10: "matron", 15: "duelist", 20: "queen", 25: "colossus", 30: "furnace",
+	var want := {5: "warden", 10: "matron", 15: "queen", 20: "colossus", 25: "furnace", 30: "duelist",
 		35: "primewarden", 40: "sovereign", 45: "mirror", 50: "architect", 55: "warden"}
 	var ok := true
 	for w in want:

@@ -10,6 +10,7 @@ const PAUSE := preload("res://scripts/ui/pause_menu.gd")
 const DEV_PANEL := preload("res://scripts/ui/dev_panel.gd")
 const GAME_OVER := preload("res://scripts/ui/game_over.gd")
 const PERK_SELECT := preload("res://scripts/ui/perk_select.gd")
+const ENDING := preload("res://scripts/ui/ending_screen.gd")
 const TUTORIAL := preload("res://scripts/arena/tutorial.gd")
 const AreaProfile := preload("res://scripts/arena/area_profile.gd")
 const AREA_PROPS := preload("res://scripts/arena/area_props.gd")
@@ -130,7 +131,7 @@ func _ready() -> void:
 		"practice":
 			_spawn_merchant(false, true)
 			waves.auto_start_enabled = false
-			hud.show_message("LATIHAN BOSS: %s\nPerlengkapan standar · simpanan tidak berubah" % String(GameConfig.BOSS_NAMES.get(Progress.practice_boss, "")), 3.0)
+			hud.show_message("LATIHAN BOSS: %s\nPerlengkapan penuh (item, amunisi, Murka) · simpanan tidak berubah" % String(GameConfig.BOSS_NAMES.get(Progress.practice_boss, "")), 3.0)
 			get_tree().create_timer(1.6, false).timeout.connect(func():
 				if waves.phase == "intermission":
 					waves.start_next_wave())
@@ -300,7 +301,10 @@ func _on_wave_started(n: int, boss: bool) -> void:
 		Progress.save_checkpoint(n, player)
 		# "Coba lagi boss": kondisi persis saat boss dimulai (harus setelah save_checkpoint, yang menghapus boss_ckpt lama)
 		Progress.save_boss_checkpoint(n, player)
-	hud.show_message("BOSS WAVE %d" % n if boss else "WAVE %d" % n, 2.0)
+	if waves.is_final_wave(n):
+		hud.show_message("BOSS FINAL\n%s" % String(GameConfig.BOSS_NAMES.get(GameConfig.FINAL_BOSS.id, "")), 3.0)
+	else:
+		hud.show_message("BOSS WAVE %d" % n if boss else "WAVE %d" % n, 2.0)
 	update_area_time()
 
 func _on_wave_cleared(n: int) -> void:
@@ -312,9 +316,9 @@ func _on_wave_cleared(n: int) -> void:
 		return
 	_spawn_merchant(true, false)
 	var msg := "WAVE %d CLEAR  +%s\nMerchant: [%s]   |   Siap lanjut: [%s]" % [n, Progress.rp(bonus), Settings.action_text("interact"), Settings.action_text("next_wave")]
-	var boss_wave := n % 5 == 0
+	var boss_wave: bool = n % 5 == 0 or waves.is_final_wave(n)
 	# Perk setelah tiap boss (kampanye & Endless): kartu diacak dulu dan ikut tersimpan di checkpoint
-	if boss_wave and _boss_beaten_wave == n and not Progress.dev_mode and Progress.mode in ["campaign", "endless"]:
+	if boss_wave and _boss_beaten_wave == n and not waves.is_final_wave(n) and not Progress.dev_mode and Progress.mode in ["campaign", "endless"]:
 		Progress.roll_perk_offer(n)
 	if boss_wave and not Progress.dev_mode and Progress.is_campaign():   # checkpoint setelah tiap boss
 		Progress.save_checkpoint(n + 1, player)
@@ -353,7 +357,7 @@ func _base_music() -> String:
 	return "fight"
 
 func _on_boss_spawned(b) -> void:
-	Sfx.play_music("boss_final" if String(b.type_id) == "architect" else "boss")
+	Sfx.play_music("boss_final" if String(b.type_id) in ["architect", String(GameConfig.FINAL_BOSS.id)] else "boss")
 
 ## Ringkasan saat boss dikalahkan (F2) + hasil Latihan Boss.
 func _on_boss_defeated(boss_node, summary: Dictionary) -> void:
@@ -361,6 +365,12 @@ func _on_boss_defeated(boss_node, summary: Dictionary) -> void:
 	Sfx.play_jingle("victory")
 	Sfx.play_music(_base_music())
 	_show_boss_defeated_banner(String(boss_node.type_id), summary)
+	if Progress.mode == "campaign" and String(boss_node.type_id) == String(GameConfig.FINAL_BOSS.id):
+		# boss final kalah (ketiduran) -> layar TAMAT
+		await get_tree().create_timer(3.0, true, false, true).timeout
+		if is_inside_tree() and not player.health.dead and get_node_or_null("Ending") == null:
+			add_child(ENDING.new())
+		return
 	if Progress.mode == "practice":
 		await get_tree().create_timer(2.2, true, false, true).timeout
 		if not is_inside_tree() or player.health.dead:

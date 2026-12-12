@@ -263,6 +263,12 @@ func test_practice() -> void:
 		if int(player.weapons.reserves[id]) != int(PG.effective(id).max_reserve):
 			full = false
 	check("practice: amunisi penuh", full)
+	var items_full := true
+	for k in player.inventory.items:
+		if int(player.inventory.items[k]) != int(player.inventory.capacity(k)):
+			items_full = false
+	check("practice: heal/frag/flash penuh", items_full)
+	check("practice: bar Murka penuh", player.fury.meter >= float(root.get_node("GameConfig").FURY.max) - 0.01)
 	PG.save_checkpoint(99, player)
 	check("practice tidak menulis checkpoint kampanye", PG.checkpoint_wave() == 16)
 	# menang -> hasil latihan + rekor waktu

@@ -42,7 +42,8 @@ func _initialize() -> void:
 	check("isi dibatasi wave_cap (%.1f)" % f.meter, is_equal_approx(f.meter, float(cfg.wave_cap)))
 	f.on_parry()
 	check("parry tidak menembus batas wave", is_equal_approx(f.meter, float(cfg.wave_cap)))
-	check("belum penuh -> tidak bisa aktif", not f.try_activate())
+	f.meter = float(cfg.min_activate) - 1.0
+	check("di bawah batas minimal -> tidak bisa aktif", not f.try_activate())
 
 	# --- isi dari damage dibatasi per detik ---
 	f.meter = 0.0
@@ -56,7 +57,7 @@ func _initialize() -> void:
 	player.health.current = 100.0
 	f.meter = float(cfg.max)
 	check("penuh -> bisa aktif", f.try_activate())
-	check("meter direset saat aktif", f.meter == 0.0)
+	check("menyala memotong toggle_cost", is_equal_approx(f.meter, float(cfg.max) - float(cfg.toggle_cost)))
 	var r: String = player.receive_attack(20.0, null, true)
 	check("kebal saat animasi aktivasi", r == "ignored" and player.health.current == 100.0)
 	check("senjata api diblok saat Murka", player.attack_blocked())
@@ -68,8 +69,9 @@ func _initialize() -> void:
 	var taken: float = before - player.health.current
 	var expect: float = 20.0 * root.get_node("Balance").enemy_dmg_mult * float(cfg.damage_taken_mult)
 	check("damage masuk dikurangi (%.2f ~ %.2f)" % [taken, expect], absf(taken - expect) < 0.01)
+	var m_before: float = f.meter
 	f.add(50.0)
-	check("bar tidak terisi saat aktif", f.meter == 0.0)
+	check("bar tidak terisi saat aktif", f.meter <= m_before)
 
 	# --- tebasan rantai mengenai musuh jauh di depan ---
 	player.facing = 1
@@ -79,13 +81,14 @@ func _initialize() -> void:
 	f._since_slash = 99.0
 	f._slash(0.0)
 	check("tebasan rantai kena musuh 100px", e.health.current < hp0)
-	var tl: float = f.time_left
+	f.meter = 50.0
+	var tl: float = f.meter
 	e.health.take_damage(99999.0)
 	e._die() if not e.dead else null
-	check("kill memperpanjang durasi", f.time_left > tl)
+	check("kill mengembalikan isi bar", f.meter > tl)
 
 	# --- selesai -> kelelahan -> normal ---
-	f.time_left = 0.01
+	f.meter = 0.01
 	await wait(0.1)
 	check("habis -> kelelahan", f.is_exhausted())
 	check("gerak melambat saat kelelahan", f.move_mult() < 1.0)
@@ -93,6 +96,9 @@ func _initialize() -> void:
 	check("kembali normal", f.state == "idle")
 
 	await test_new_attacks(f, cfg)
+	await test_toggle(f, cfg)
+	await test_chain(f, cfg)
+	await test_boss_burst(f, cfg)
 	await test_dev_and_blink(f, cfg)
 
 	print("\nfury: %d gagal" % fails)
@@ -302,6 +308,188 @@ func _act(name: String, down: bool) -> void:
 	ev.pressed = down
 	Input.parse_input_event(ev)
 
+func _frames(n: int) -> void:
+	for i in n:
+		await physics_frame
+
+# --- nyala/mati ---
+func test_toggle(f, cfg) -> void:
+	await _clear_enemies()
+	player.global_position = Vector2(300, 320)
+	player.velocity = Vector2.ZERO
+	f.reset()
+	f.meter = 60.0
+	check("toggle: 60% -> bisa menyala", f.try_activate())
+	check("toggle: terpotong toggle_cost", is_equal_approx(f.meter, 60.0 - float(cfg.toggle_cost)))
+	await wait(float(cfg.activate_time) + 0.1)
+	check("toggle: aktif", f.is_active())
+	var m0: float = f.meter
+	await _frames(30)
+	var drained: float = m0 - f.meter
+	var expect: float = f.drain_rate() * 30.0 / float(Engine.physics_ticks_per_second)
+	check("toggle: bar terkuras selama aktif (%.2f ~ %.2f)" % [drained, expect], absf(drained - expect) < expect * 0.2)
+	check("toggle: penuh = %.0f detik" % float(cfg.duration), is_equal_approx(f.drain_rate(), float(cfg.max) / float(cfg.duration)))
+	var kept: float = f.meter
+	check("toggle: V lagi tidak menyalakan", not f.try_activate())
+	check("toggle: V lagi = mati -> lelah", f.is_exhausted())
+	check("toggle: sisa bar disimpan (%.1f)" % f.meter, is_equal_approx(f.meter, kept))
+	check("toggle: lelah pendek saat dimatikan sendiri",
+		is_equal_approx(f.exhaust_len, minf(float(cfg.exhaust_manual), f.exhaust_time())))
+	await wait(float(cfg.exhaust_manual) + 0.15)
+	check("toggle: lelah selesai", f.state == "idle")
+	check("toggle: masih jeda -> belum bisa menyala (anti kebal aktivasi)", not f.try_activate() and not f.is_on())
+	await wait(float(cfg.reactivate_cd) - float(cfg.exhaust_manual) + 0.15)
+	check("toggle: jeda selesai -> bisa menyala lagi", f.try_activate())
+	await wait(float(cfg.activate_time) + 0.1)
+	f.meter = 0.01
+	await _frames(3)
+	check("toggle: bar habis -> lelah penuh", f.is_exhausted() and is_equal_approx(f.exhaust_len, f.exhaust_time()))
+	f.reset()
+	f.meter = 0.0
+
+# --- rantai: kecil ditarik, besar = ayam melesat ---
+func test_chain(f, cfg) -> void:
+	await _clear_enemies()
+	player.global_position = Vector2(300, 320)
+	player.velocity = Vector2.ZERO
+	await _frames(2)
+	await _activate(f, cfg)
+	var c: Vector2 = f._chest()
+
+	var fl = spawn("flyer", 450.0)
+	await physics_frame
+	fl.set_physics_process(false)
+	fl.global_position = c + Vector2(150.0, -50.0)
+	f._chain_cd = 0.0
+	f._chain_pull((f._enemy_rect(fl).get_center() - c).angle())
+	await _frames(15)
+	var fc: Vector2 = f._enemy_rect(fl).get_center()
+	check("rantai: drone ditarik ke depan dada (dx %.0f, dy %.0f)" % [fc.x - c.x, fc.y - c.y],
+		absf(fc.x - c.x) < 60.0 and absf(fc.y - c.y) < 6.0)
+	check("rantai: drone terhuyung", fl.stagger_left > 0.0)
+	check("rantai: drone ditarik, ayam tidak melesat", not f.leaping)
+	await _clear_enemies()
+
+	player.global_position = Vector2(300, 320)
+	player.velocity = Vector2.ZERO
+	await _frames(2)
+	c = f._chest()
+	var hv = spawn("heavy", 300.0 + 190.0)
+	await physics_frame
+	hv.set_physics_process(false)
+	var hx: float = hv.global_position.x
+	f._chain_cd = 0.0
+	f._chain_pull((f._enemy_rect(hv).get_center() - c).angle())
+	check("rantai elite: ayam melesat", f.leaping)
+	for i in 40:
+		await physics_frame
+		if not f.leaping:
+			break
+	var gap: float = f._enemy_rect(hv).position.x - (player.global_position.x + float(root.get_node("GameConfig").PLAYER.width) * 0.5)
+	check("rantai elite: ayam sampai di depannya (celah %.0f px)" % gap, gap >= -2.0 and gap < 30.0)
+	check("rantai elite: musuh tidak ikut tertarik", absf(hv.global_position.x - hx) < 2.0)
+	await _clear_enemies()
+
+	player.global_position = Vector2(300, 320)
+	player.velocity = Vector2.ZERO
+	await _frames(2)
+	c = f._chest()
+	var mt = spawn("matron", 450.0)
+	await physics_frame
+	mt.set_physics_process(false)
+	mt.global_position = Vector2(440.0, 200.0)
+	var mc: Vector2 = f._enemy_rect(mt).get_center()
+	f._chain_cd = 0.0
+	f._chain_pull((mc - c).angle())
+	check("rantai boss terbang: ayam melesat", f.leaping)
+	for i in 40:
+		await physics_frame
+		if not f.leaping:
+			break
+	var pc: Vector2 = f._chest()
+	check("rantai boss terbang: ayam sampai setinggi boss (dy %.0f, dx %.0f)" % [pc.y - mc.y, pc.x - mc.x],
+		absf(pc.y - mc.y) < 10.0 and absf(pc.x - mc.x) < 80.0)
+	await _clear_enemies()
+	player.global_position = Vector2(300, 320)
+	player.velocity = Vector2.ZERO
+	f.reset()
+	await _frames(20)
+
+# --- spam Murka 5 detik ke boss harus > spam senjata api mana pun 5 detik ---
+func test_boss_burst(f, cfg) -> void:
+	var prog = root.get_node("Progress")
+	var gc = root.get_node("GameConfig")
+	var saved_ids: Array[String] = player.weapons.ids.duplicate()
+	var saved_up: Dictionary = prog.upgrades.duplicate(true)
+	var saved_perks: Array = prog.perks.duplicate()
+	var saved_mut: Array = prog.mutators.duplicate()
+	var all_ids: Array[String] = []
+	for id in gc.WEAPON_ORDER:
+		all_ids.append(String(id))
+	player.weapons.ids = all_ids
+	var T := float(cfg.boss_burst_time)
+	var setups := [
+		{"name": "tanpa upgrade", "lv": {}, "perks": [], "mut": []},
+		{"name": "upgrade setengah", "lv": {"damage": 4, "mag": 2, "reload": 2, "rate": 2}, "perks": [], "mut": []},
+		{"name": "upgrade maks + Mata Elang + Arsenal Sultan",
+			"lv": {"damage": 8, "mag": 5, "reload": 5, "rate": 4}, "perks": ["eagle_eye"], "mut": ["sultan_arsenal"]},
+	]
+	for s in setups:
+		prog.upgrades = {}
+		for id in all_ids:
+			prog.upgrades[id] = s.lv.duplicate()
+		prog.perks = s.perks.duplicate()
+		prog.mutators = s.mut.duplicate()
+		var dealt: float = await _fury_spam_boss(f, cfg, T)
+		var line := "  [%s] Murka %d" % [s.name, int(dealt)]
+		var ok := true
+		for id in all_ids:
+			var g: float = f.gun_burst(prog.effective(id), T)
+			line += " | %s %d" % [id, int(g)]
+			if dealt <= g:
+				ok = false
+		print(line)
+		check("burst 5 dtk ke boss: Murka > semua senjata api (%s)" % s.name, ok)
+		check("burst Murka ~ margin x senjata terkuat (%s)" % s.name,
+			dealt >= float(cfg.boss_burst_margin) * f.best_gun_burst(T) * 0.97)
+		if s.lv.is_empty():
+			# pengaman balance: 1 bar penuh (dikurangi biaya nyala) ditebas tanpa henti ke Warden wave 5
+			# tidak boleh lebih dari 60% HP-nya (aslinya lebih kecil: pemain harus menghindar).
+			var bar_sec: float = (float(cfg.max) - float(cfg.toggle_cost)) / f.drain_rate()
+			var frac: float = dealt / T * bar_sec / float(gc.ENEMIES.warden.hp)
+			print("  1 bar penuh ke Warden (tanpa upgrade, teori): %d%% HP" % int(frac * 100.0))
+			check("pengaman: 1 bar penuh <= 60%% HP Warden (%d%%)" % int(frac * 100.0), frac <= 0.6)
+	player.weapons.ids = saved_ids
+	prog.upgrades = saved_up
+	prog.perks = saved_perks
+	prog.mutators = saved_mut
+
+## Tahan klik kiri T detik ke boss (Warden) berHP sangat besar; mengembalikan damage total.
+func _fury_spam_boss(f, cfg, T: float) -> float:
+	await _clear_enemies()
+	player.global_position = Vector2(300, 320)
+	player.velocity = Vector2.ZERO
+	await _frames(2)
+	await _activate(f, cfg)
+	var b = spawn("warden", 300.0 - 90.0)
+	await physics_frame
+	b.set_physics_process(false)
+	b.health.max_health = 1.0e8
+	b.health.current = 1.0e8
+	var hp0: float = b.health.current
+	f._since_slash = 99.0
+	f._slash_cd = 0.0
+	var n := int(round(T * Engine.physics_ticks_per_second)) + 1
+	for i in n:
+		f.meter = float(cfg.max)
+		if f._slash_cd <= 0.0 and f.spin_t < 0.0:
+			f._slash(PI)
+		await physics_frame
+	var dealt: float = hp0 - b.health.current
+	f.reset()
+	await _clear_enemies()
+	return dealt
+
 func test_dev_and_blink(f, cfg) -> void:
 	var prog = root.get_node("Progress")
 	prog.dev_mode = true
@@ -313,7 +501,7 @@ func test_dev_and_blink(f, cfg) -> void:
 	check("dev: bar langsung penuh", f.is_full())
 	f.try_activate()
 	await wait(float(cfg.activate_time) + 0.1)
-	f.time_left = 0.5
+	f.meter = 5.0
 	await wait(0.7)
 	check("dev: mode tidak habis", f.is_active())
 	f.try_activate()

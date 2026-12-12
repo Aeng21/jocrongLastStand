@@ -37,6 +37,7 @@ const SCRIPTS := {
 	"sovereign": preload("res://scripts/enemies/sovereign_boss.gd"),
 	"mirror": preload("res://scripts/enemies/mirror_boss.gd"),
 	"architect": preload("res://scripts/enemies/architect_boss.gd"),
+	"mulyono": preload("res://scripts/enemies/mulyono_boss.gd"),
 }
 ## Urutan boss: wave 5, 10, 15, ... 50. Setelah wave 50 siklus mulai lagi (lebih kuat).
 const BOSS_ORDER := GameConfig.BOSS_ORDER
@@ -72,10 +73,25 @@ func remaining() -> int:
 	return queue.size() + alive
 
 func is_boss_wave(n: int) -> bool:
-	return n % 5 == 0
+	return n % 5 == 0 or is_final_wave(n)
 
-## Boss untuk wave kelipatan 5 (tiap boss unik; siklus ulang setelah wave 50).
+## Wave boss FINAL (Mbah Mulyono): tepat setelah boss wave 50, hanya di kampanye
+## (dan Latihan Boss untuk boss final). Ditampilkan "FINAL", bukan nomor wave.
+func is_final_wave(n: int) -> bool:
+	if n != int(GameConfig.FINAL_BOSS.wave):
+		return false
+	if Progress.mode == "practice":
+		return String(Progress.practice_boss) == String(GameConfig.FINAL_BOSS.id)
+	return Progress.mode == "campaign"
+
+## Label wave untuk HUD/pesan: "FINAL" untuk boss final, selain itu nomornya.
+func wave_label(n: int) -> String:
+	return "FINAL" if is_final_wave(n) else str(n)
+
+## Boss untuk wave kelipatan 5 (tiap boss unik; siklus ulang setelah wave 50) + boss final.
 func boss_for(n: int) -> String:
+	if is_final_wave(n):
+		return String(GameConfig.FINAL_BOSS.id)
 	return BOSS_ORDER[(int(n / 5.0) - 1) % BOSS_ORDER.size()]
 
 ## Jumlah fase boss: Warden pertama 2 fase, Prime 4, Architect 5, lainnya 3.
@@ -83,7 +99,7 @@ func boss_phases(id: String, n: int) -> int:
 	match id:
 		"warden": return 2 if n < 10 else 3
 		"primewarden": return 4
-		"architect": return 5
+		"architect", "mulyono": return 5
 	return 3
 
 ## Komposisi musuh (tipe -> jumlah) untuk wave n.
@@ -96,6 +112,8 @@ func composition(n: int) -> Dictionary:
 		4: c = {"basic": 3, "ranged": 3, "fast": 3, "armored": 2, "flyer": 2}
 		_:
 			c = _weighted(n)
+	if is_final_wave(n):
+		return {}   # boss final bertarung sendirian
 	if is_boss_wave(n):
 		# wave boss: musuh biasa lebih sedikit sebagai anak buah
 		c = {"basic": 2 + int(n / 10.0), "ranged": 1 + int(n / 10.0)}
@@ -222,10 +240,12 @@ func _start_wave() -> void:
 		var bid := _endless_boss() if Progress.mode == "endless" else boss_for(wave)
 		list.push_front(bid)
 		_boss_max_phase = boss_phases(bid, wave)
-		_boss_mult = Balance.boss_hp_mult(wave)
+		# boss final dihitung seperti wave 50 (belum siklus kedua); tetap ikut pengali kesulitan
+		var bw := wave - 1 if is_final_wave(wave) else wave
+		_boss_mult = Balance.boss_hp_mult(bw)
 		if bid == "warden" and wave >= 10:   # Warden siklus berikutnya: 3 fase, lebih tebal
 			_boss_mult *= 1.8
-		Balance.enemy_dmg_mult = Balance.boss_dmg_mult(wave)
+		Balance.enemy_dmg_mult = Balance.boss_dmg_mult(bw)
 	else:
 		Balance.enemy_dmg_mult = Balance.dmg_mult(wave)
 	queue = list
@@ -269,7 +289,7 @@ func _log_wave() -> void:
 		Time.get_ticks_msec() / 1000.0 - _wave_t0, _dmg_taken, hp, Progress.money])
 
 func _spawn(id: String) -> void:
-	var is_boss := BOSSES.has(id)
+	var is_boss := BOSSES.has(id) or id == String(GameConfig.FINAL_BOSS.id)
 	var e: Node2D = SCRIPTS[id].new()
 	e.aggression = Balance.boss_aggression(wave) if is_boss else aggression(wave)
 	if is_boss:

@@ -1,5 +1,5 @@
 extends "res://scripts/enemies/boss.gd"
-## Boss wave 20 "Swarm Queen": raksasa statis dengan 3 KANTUNG (titik lemah).
+## Boss wave 15 "Swarm Queen": raksasa statis dengan 3 KANTUNG (titik lemah).
 ## - Tembak kantung hijau: pecah = Queen terluka besar, terhuyung, dan melahirkan crawler.
 ## - Tembakan ke badan hanya 12% damage. Kantung tumbuh lagi setelah 9 detik.
 ## - Serangan: lontar asam (genangan di lantai), cambuk ekor jarak dekat, melahirkan crawler.

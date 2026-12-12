@@ -34,7 +34,7 @@ const PLAYER := {
 	"shield_break_stun": 1.0,        # terhuyung saat perisai pecah
 	"shield_break_lock": 3.0,        # perisai tidak bisa dipakai setelah pecah
 	"shield_move_mult": 0.4,         # kecepatan gerak saat perisai terangkat
-	"shield_perfect_window": 0.15,   # blok tepat setelah diangkat = gratis ("blok sempurna")
+	"shield_perfect_window": 0.20,   # blok tepat setelah diangkat = gratis ("blok sempurna")
 	# Anti-spam blok sempurna: perisai tetap bisa diangkat kapan saja, tapi jendela sempurna hanya
 	# didapat bila sudah lewat 'rearm' detik sejak angkatan sebelumnya. Angkat tanpa ada serangan yang
 	# kena di jendela itu (meleset) = siap lagi baru 'whiff' detik setelah diangkat.
@@ -60,7 +60,7 @@ const PLAYER := {
 const FURY := {
 	"max": 100.0,
 	"wave_cap": 30.0,              # isi maksimal per wave biasa (turunkan ke 25 bila masih terlalu sering)
-	"boss_wave_cap": 40.0,         # isi maksimal di wave boss
+	"boss_wave_cap": 20.0,         # isi maksimal di wave boss (kecil: Murka di boss terutama dari tabungan)
 	"damage_unit": 25.0,           # +1 tiap 25 damage ke musuh (dibagi Balance.hp_mult agar adil per wave)
 	"damage_rate_cap": 15.0,       # isi dari damage maksimal sekian per detik
 	"kill": 2.0,                   # kill kroco
@@ -69,12 +69,25 @@ const FURY := {
 	"parry": 10.0,                 # blok sempurna
 	"hurt_per_hp": 0.5,            # tiap 1% HP yang hilang
 	"activate_time": 0.6,          # animasi ganti kostum: kebal total
-	"duration": 8.0,
-	"kill_extend": 0.4,            # tiap kill saat aktif
-	"extend_max": 4.0,
+	# Nyala/mati (tombol V lagi = matikan). Bar terkuras selama aktif; sisa bar disimpan.
+	"duration": 8.0,               # bar penuh = sekian detik Murka
+	"min_activate": 30.0,          # isi bar minimal untuk menyalakan
+	"toggle_cost": 5.0,            # tiap menyala langsung terpotong sekian (anti nyala-mati untuk kebal aktivasi)
+	"reactivate_cd": 3.0,          # jeda setelah dimatikan sendiri sebelum bisa menyala lagi
+	"exhaust_manual": 1.0,         # kelelahan bila dimatikan sendiri (bar habis = exhaust_time)
+	"kill_extend": 0.4,            # tiap kill saat aktif: bar kembali senilai sekian detik
+	"extend_max": 4.0,             # batas tambahan dari kill per sekali menyala (detik)
 	"damage_taken_mult": 0.5,      # damage masuk saat aktif
 	"move_mult": 1.1,
-	"boss_damage_mult": 0.6,
+	# Damage pedang ke BOSS: spam klik kiri selama boss_burst_time detik = boss_burst_margin x burst
+	# senjata api terkuat yang dimiliki (semua peluru kena, magasin penuh, dengan upgrade & perk).
+	# Dihitung otomatis (Fury.boss_factor), jadi Murka selalu burst terbesar ke boss berapa pun upgrade-nya.
+	# boss_burst_crit = porsi peluru pembanding yang dianggap headshot (0 = semua kena badan). Dengan 0,
+	# sniper yang SEMUA pelurunya headshot masih bisa menyaingi Murka: hadiah untuk bidikan jago.
+	# (1,0 = Murka di atas headshot sempurna, tapi 1 bar penuh jadi ~80-130% HP boss: terlalu kuat.)
+	"boss_burst_time": 5.0,
+	"boss_burst_margin": 1.15,
+	"boss_burst_crit": 0.0,
 	"exhaust_time": 2.0,           # kelelahan setelah mode habis
 	"exhaust_move_mult": 0.7,      # (perisai juga tidak regen selama kelelahan)
 	# Serangan pedang berantai. Damage x Balance.hp_mult(wave) x (1 + bonus upgrade Damage terbaik).
@@ -83,7 +96,7 @@ const FURY := {
 	# Di udara + tahan S + klik kiri = hantam tanah. Tebasan ke-3 beruntun = combo berat.
 	"slash_damage": 28.0, "slash_reach": 130.0, "slash_arc": 60.0, "slash_cooldown": 0.32, "slash_time": 0.22,
 	"combo_window": 0.6, "combo_mult": 1.8, "combo_reach": 150.0, "combo_arc": 70.0, "combo_knock": 320.0,
-	"combo_cooldown": 0.55, "combo_time": 0.32,
+	"combo_cooldown": 0.55, "combo_time": 0.32, "combo_hitstop": 0.05,
 	# Hantam tanah: di udara, tahan S + klik kiri -> meluncur turun, kena area datar di lantai.
 	"slam_damage": 50.0, "slam_radius": 80.0, "slam_height": 40.0, "slam_speed": 560.0, "slam_time": 0.35,
 	"slam_cooldown": 0.5,
@@ -93,7 +106,11 @@ const FURY := {
 	# Putaran = tembak + perisai (klik kiri + kanan) bersamaan; tarik rantai = tombol perisai saja (ditunda both_grace detik
 	# supaya klik kiri yang menyusul sedikit terlambat tetap dihitung putaran).
 	"both_grace": 0.09,
-	"chain_damage": 10.0, "chain_range": 230.0, "chain_cooldown": 2.5, "chain_time": 0.3, "chain_pull": 260.0,
+	"chain_damage": 10.0, "chain_range": 230.0, "chain_cooldown": 2.5, "chain_time": 0.3,
+	# Rantai ke musuh kecil (termasuk terbang): ditarik penuh ke depan dada (jarak chain_front) lalu terhuyung.
+	# Rantai ke boss / elite (HP dasar >= elite_hp): AYAMNYA yang melesat ke mereka (berhenti chain_leap_gap px di depannya).
+	"chain_front": 30.0, "chain_stagger": 0.9, "chain_pull_time": 0.15,
+	"chain_leap_speed": 760.0, "chain_leap_gap": 10.0, "chain_leap_max": 0.45,
 	"shout": "Jangan... panggil aku... AYAM GORENG!",
 }
 
@@ -120,7 +137,7 @@ const RUPIAH_PER_UNIT := 1000
 const CASH := {"crawler": 3, "splitter": 25, "shield": 35, "spitter": 30, "hunter": 35,
 	"summoner": 50, "berserker": 55, "basic": 10, "ranged": 15, "armored": 30, "fast": 15, "heavy": 60, "flyer": 15,
 	"bloater": 20, "phantom": 35, "medic": 40, "warden": 400, "matron": 700,
-	"duelist": 900, "queen": 1100, "colossus": 1300, "furnace": 1500, "primewarden": 1700,
+	"queen": 900, "colossus": 1100, "furnace": 1300, "duelist": 1500, "mulyono": 5000, "primewarden": 1700,
 	"sovereign": 1900, "mirror": 2100, "architect": 3000}
 
 # Atmosfer visual: gelap + lampu. Ubah ambient (0..1, makin kecil makin gelap) bila terlalu gelap.
@@ -168,7 +185,7 @@ const ENEMIES := {
 	"heavy": {"hp": 240.0, "speed": 38.0, "damage": 20.0, "width": 38.0, "height": 60.0,
 		"attack_range": 52.0, "windup": 0.75, "cooldown": 1.6, "recover": 0.6,
 		"slam_cd": 4.0, "slam_windup": 0.95, "wave_speed": 200.0,
-		"poise": 0.75, "stun_scale": 0.35, "parry_stagger": 1.5},
+		"poise": 0.75, "stun_scale": 0.35, "parry_stagger": 0.5},
 	# Drone terbang: melayang di atas pemain, menjatuhkan bom (tembak ke atas / menjauh).
 	"flyer": {"hp": 30.0, "speed": 95.0, "damage": 15.0, "width": 20.0, "height": 20.0,
 		"hover_height": 120.0, "windup": 0.6, "cooldown": 2.2, "recover": 0.3},
@@ -209,20 +226,24 @@ const ENEMIES := {
 	"berserker": {"hp": 90.0, "speed": 80.0, "damage": 14.0, "width": 26.0, "height": 46.0,
 		"attack_range": 36.0, "windup": 0.45, "cooldown": 1.0, "recover": 0.35, "enrage_speed": 1.7},
 	# ---- Boss wave 15-50 (lihat docs/rencana_musuh_boss.md) ----
-	"duelist": {"hp": 2600.0, "speed": 120.0, "damage": 12.0, "width": 22.0, "height": 46.0,
-		"poise": 1.0, "parry_stagger": 0.7},
+	"duelist": {"hp": 3800.0, "speed": 120.0, "damage": 15.0, "width": 22.0, "height": 46.0,
+		"poise": 1.0, "parry_stagger": 0.7,
+		# Combo tebasan: jumlah tebasan per fase, jeda "kembali kuda-kuda" antar tebasan (detik, tetap),
+		# tebasan penutup lebih lama ancang-ancangnya & lebih sakit, tebasan ke-2 dst hanya melangkah kecil.
+		"combo_hits": [3, 3, 4], "combo_gap": 0.15, "combo_final_extra": 0.2, "combo_final_dmg": 1.3,
+		"combo_step": 30.0},
 	"decoy": {"hp": 1.0, "speed": 110.0, "damage": 5.0, "width": 22.0, "height": 46.0,
 		"attack_range": 40.0, "windup": 0.5, "cooldown": 1.4, "recover": 0.4},
 	"crawler": {"hp": 14.0, "speed": 150.0, "damage": 5.0, "width": 22.0, "height": 14.0,
 		"attack_range": 20.0, "windup": 0.25, "cooldown": 0.8, "recover": 0.2},
-	"queen": {"hp": 3200.0, "speed": 14.0, "damage": 15.0, "width": 110.0, "height": 90.0,
-		"poise": 1.0, "parry_stagger": 1.5, "sac_hp": 90.0, "sac_burst_damage": 160.0,
-		"acid_damage": 12.0, "whip_damage": 18.0, "pool_damage": 7.0},
-	"colossus": {"hp": 4000.0, "speed": 30.0, "damage": 25.0, "width": 90.0, "height": 160.0,
-		"poise": 1.0, "parry_stagger": 0.0, "front_reduce": 0.75, "sweep_damage": 25.0,
-		"stomp_damage": 20.0, "rock_damage": 15.0, "slam_damage": 28.0},
-	"furnace": {"hp": 3800.0, "speed": 20.0, "damage": 10.0, "width": 70.0, "height": 100.0,
-		"poise": 1.0, "parry_stagger": 0.0, "fire_damage": 8.0, "wall_damage": 20.0, "ball_damage": 14.0},
+	"queen": {"hp": 2600.0, "speed": 14.0, "damage": 13.0, "width": 110.0, "height": 90.0,
+		"poise": 1.0, "parry_stagger": 1.5, "sac_hp": 90.0, "sac_burst_damage": 130.0,
+		"acid_damage": 10.0, "whip_damage": 15.0, "pool_damage": 6.0},
+	"colossus": {"hp": 3300.0, "speed": 30.0, "damage": 22.0, "width": 90.0, "height": 160.0,
+		"poise": 1.0, "parry_stagger": 0.0, "front_reduce": 0.75, "sweep_damage": 22.0,
+		"stomp_damage": 18.0, "rock_damage": 14.0, "slam_damage": 25.0},
+	"furnace": {"hp": 3600.0, "speed": 20.0, "damage": 10.0, "width": 70.0, "height": 100.0,
+		"poise": 1.0, "parry_stagger": 0.0, "fire_damage": 8.0, "wall_damage": 19.0, "ball_damage": 13.0},
 	"primewarden": {"hp": 5200.0, "speed": 60.0, "damage": 22.0, "width": 50.0, "height": 86.0,
 		"poise": 1.0, "parry_stagger": 1.8, "swipe_damage": 22.0, "slam_damage": 22.0,
 		"charge_damage": 28.0, "volley_damage": 12.0, "quake_damage": 28.0, "leap_damage": 28.0},
@@ -233,6 +254,23 @@ const ENEMIES := {
 	"architect": {"hp": 8500.0, "speed": 70.0, "damage": 15.0, "width": 50.0, "height": 100.0,
 		"poise": 1.0, "parry_stagger": 2.0, "bomb_damage": 15.0, "orb_damage": 10.0,
 		"laser_damage": 28.0, "fire_damage": 8.0, "blast_damage": 30.0},
+	# ---- BOSS FINAL "Mbah Mulyono" (setelah Architect; teknis wave 51, ditampilkan "FINAL") ----
+	# 5 fase, tiap fase menguji ulang mekanik boss sebelumnya. Damage/HP tetap dikali kesulitan (Balance).
+	# F1 silat: Guard 3 pip dipecah blok sempurna, combo tongkat, Sandal Kilat (fatal).
+	# F2 ontel: seruduk ontel (nabrak dinding = terbuka), sarung = tameng depan, hentakan kaki (fatal).
+	# F3 bakar sampah: jalur api, buntelan daun terbakar, NGETEH = lengah (x3), bakar se-RT (fatal).
+	# F4 karpet sarung (terbang): kelapa, tukikan sandal (mendarat = encok), batu akik, sorot kacamata (fatal).
+	# F5 serius (terbang): titik encok berpindah (x3), meniru senjatamu, amukan hujan durian + laser (fatal).
+	"mulyono": {"hp": 12000.0, "speed": 95.0, "damage": 16.0, "width": 24.0, "height": 50.0,
+		"poise": 1.0, "parry_stagger": 1.0,
+		"combo_hits": [3, 3, 4, 4, 4], "combo_gap": 0.15, "combo_final_extra": 0.2, "combo_final_dmg": 1.3,
+		"combo_step": 30.0, "guard_stagger": 4.0,
+		"swipe_damage": 18.0, "charge_damage": 26.0, "wall_stagger": 2.4, "slam_damage": 24.0,
+		"front_reduce": 0.75,
+		"fire_damage": 8.0, "ball_damage": 14.0, "tea_time": 2.8, "tea_mult": 3.0, "guarded_mult": 0.35,
+		"bomb_damage": 16.0, "dive_damage": 24.0, "dive_stagger": 2.2, "orb_damage": 11.0, "laser_damage": 28.0,
+		"weak_mult": 3.0, "body_mult": 0.4, "weak_move": 3.0, "rain_damage": 16.0,
+		"mirror_windup": {"handgun": 0.45, "tmp": 0.5, "shotgun": 0.55, "sniper": 0.9}},
 	"warden": {"hp": 1800.0, "speed": 50.0, "damage": 20.0, "width": 44.0, "height": 78.0,
 		"poise": 1.0, "parry_stagger": 1.8, "swipe_damage": 20.0, "slam_damage": 20.0,
 		"charge_damage": 25.0, "volley_damage": 10.0, "quake_damage": 25.0, "wall_stagger": 2.2},
@@ -243,20 +281,21 @@ const ENEMIES := {
 const BOSS_HINTS := {
 	"warden": "CARA MENGALAHKAN:\n"
 		+ "• Bisa diserang kapan saja (senjata api, pisau, frag, Murka). Bidik KEPALA (bagian atas) untuk crit besar.\n"
-		+ "• Di Fase 2+, pancing seruduk Charge (oranye) sampai menabrak dinding -> ia terhuyung & terbuka 2,2 detik (damage +25%, tebasan pisau x3): tembak kepalanya habis-habisan saat itu!\n"
+		+ "• Di Fase 2+, pancing seruduk Charge (ia merunduk lama sebelum melesat) sampai menabrak dinding -> ia terhuyung & terbuka 2,2 detik (damage +25%, tebasan pisau x3): tembak kepalanya habis-habisan saat itu!\n"
 		+ "• Jangan diam di platform atas >3 detik karena platform akan diretakkan & diruntuhkan.\n\n"
 		+ "KEBAL & CATATAN:\n"
 		+ "• Saat ganti fase (muncul tulisan KEBAL), ia kebal total ±1,2 detik: tahan tembakan sebentar dan ambil amunisi yang dijatuhkannya. Kebal Flash grenade.\n\n"
 		+ "POLA SERANGAN:\n"
-		+ "• Tebasan pink dan peluru orb bisa diblok. Charge (oranye) juga bisa diblok tapi memakan 3x meter: lebih baik dash. Slam dan quake (merah) wajib dihindari.",
+		+ "• Tebasan palu dan peluru orb bisa diblok. Seruduk Charge juga bisa diblok tapi memakan 3x meter: lebih baik dash. Slam & quake (palu diangkat tinggi lalu menghantam tanah) tidak bisa diblok: lompat / dash.\n"
+		+ "• Membaca serangan: tiap serangan ditarik dulu lalu DIAM sesaat di puncak ancang-ancang — itu saat angkat perisai atau dash. Ancang-ancang lama + gemuruh berat = serangan berat.",
 	"matron": "CARA MENGALAHKAN:\n"
 		+ "• Tidak kebal saat terbang: tembak terus ke atas selagi ia melayang (Handgun/TMP/Sniper efektif) dan bidik kepalanya untuk crit.\n"
-		+ "• Momen terbaik: tunggu ia menukik (pink) — blok dengan perisai atau hindari. Setelah menukik dan mendarat ia terhuyung & terbuka 2 detik di tanah (damage +25%, tebasan pisau x3): serang habis-habisan saat itu!\n"
+		+ "• Momen terbaik: tunggu ia menukik — blok dengan perisai atau hindari. Setelah menukik dan mendarat ia terhuyung & terbuka 2 detik di tanah (damage +25%, tebasan pisau x3): serang habis-habisan saat itu!\n"
 		+ "• Di Fase 2+, tembak drone terbang yang dipanggilnya dulu agar tidak mengganggu & untuk dapat amunisi.\n\n"
 		+ "KEBAL & CATATAN:\n"
 		+ "• Jika muncul tulisan KEBAL dan aura merah, itu transisi ganti fase (di 67% & 33% HP) selama ±1,2 detik: tunggu sampai selesai baru tembak lagi, lalu ambil amunisi drop-nya. Kebal Flash grenade.\n\n"
 		+ "POLA SERANGAN:\n"
-		+ "• Tukikan pink dan peluru orb bisa diblok. Bom yang dijatuhkan (merah) tidak bisa: terus bergerak atau dash.",
+		+ "• Tukikan dan peluru orb bisa diblok. Bom yang dijatuhkan saat ia terbang menyapu arena tidak bisa: terus bergerak atau dash.",
 	"duelist": "CARA MENGALAHKAN:\n"
 		+ "• Selama 3 kotak biru (Guard) di atas kepalanya aktif, semua serangan hanya masuk 10% damage (hampir kebal) — jangan buang peluru saat Guard penuh!\n"
 		+ "• Cara memecah Guard: angkat perisai TEPAT sebelum serangannya kena (Blok Sempurna). Tiap blok sempurna memecah 1 pip Guard; manfaatkan combo tebasannya untuk blok beruntun.\n"
@@ -265,7 +304,10 @@ const BOSS_HINTS := {
 		+ "KEBAL & CATATAN:\n"
 		+ "• Guard-nya menahan 90% damage dan hanya pecah lewat Blok Sempurna. Saat ganti fase ia KEBAL ±1,2 detik (ambil amunisi drop-nya). Kebal Flash grenade.\n\n"
 		+ "POLA SERANGAN:\n"
-		+ "• Tusukan dan combo 3–5 tebasan (pink) bisa diblok sempurna. Di Fase 2+, waspadai Blink ke belakangmu (segera berbalik hadap & blok). Ia juga bisa memanjat platform.",
+		+ "• Tusukan dan tebasan biasanya bisa diblok sempurna (kecuali Tusukan Kilat). Ia juga bisa memanjat platform.\n"
+		+ "• Membaca serangan: TUSUKAN = pedang ditarik lurus ke belakang sambil melangkah maju. COMBO = tebasan dari atas lalu dari bawah bergantian dengan ritme tetap (3 tebasan, Fase 3: 4), tiap tebasan diselingi jeda kembali ke kuda-kuda. Bunyinya makin tinggi; tebasan TERAKHIR ditarik lebih lama & lebih tinggi (penutup, paling sakit). Tiap serangan diam sesaat di puncak ancang-ancang: angkat perisai tepat di situ, lalu turunkan & angkat lagi mengikuti ritme combo.\n"
+		+ "• Fase 2+: bunyi 'wus' = ia Blink ke belakangmu lalu menusuk (ancang-ancang lebih lama): segera hadapkan mouse ke arahnya & blok.\n"
+		+ "• TUSUKAN KILAT (tidak bisa diblok): ia merunduk lama dengan gemuruh berat & ujung pedang berpendar, lalu melesat menembusmu 3x bolak-balik. Tiap lesatan didahului diam sesaat: dash menembusnya atau lompat. Setelah lesatan ketiga ia terbuka sebentar.",
 	"queen": "CARA MENGALAHKAN:\n"
 		+ "• WAJIB bidik & tembak 3 KANTUNG HIJAU menyala di tubuhnya dengan senjata api! Tiap kantung pecah langsung memberi 160 damage besar ke Queen dan membuatnya terhuyung 1,2 detik.\n"
 		+ "• Kantung tumbuh lagi setelah 9 detik — ulangi tembak kantung terus sampai tumbang.\n"
@@ -274,7 +316,7 @@ const BOSS_HINTS := {
 		+ "• Tembakan ke badan biasa hanya masuk 12% damage. Pisau, granat Frag, dan Mode Murka tidak bisa memecahkan kantung (hanya masuk 12%) — wajib tembak kantungnya dengan senjata api!\n"
 		+ "• Saat ganti fase ia KEBAL total ±1,2 detik (termasuk kantungnya): tunggu selesai & ambil amunisi. Kebal Flash grenade.\n\n"
 		+ "POLA SERANGAN:\n"
-		+ "• Cambuk (oranye) bisa diblok tapi memakan 3x meter. Asam, asam kipas (Fase 2+), dan genangan (merah) tidak bisa diblok: terus berpindah. Fase 3 jeritan memanggil gelombang crawler.",
+		+ "• Cambuk ekor bisa diblok tapi memakan 3x meter. Lontaran asam, asam kipas (Fase 2+), dan genangannya tidak bisa diblok: terus berpindah. Fase 3 jeritan memanggil gelombang crawler.",
 	"colossus": "CARA MENGALAHKAN:\n"
 		+ "• Armor depannya menahan 75% damage — karena ia menoleh lambat, dash atau lompat ke BELAKANG-nya lalu tembak INTI MERAH di punggung (tembus armor & damage x1,5!).\n"
 		+ "• Di Fase 2+, hindari Slam kepalan (tanda merah di lantai): kepalannya tersangkut & ia terhuyung 3 detik (armor depan terbuka penuh, damage +25%, pisau x3) — serang habis-habisan saat itu!\n"
@@ -282,7 +324,7 @@ const BOSS_HINTS := {
 		+ "KEBAL & CATATAN:\n"
 		+ "• Saat ganti fase ia KEBAL ±1,2 detik (tahan tembakan & ambil amunisi). Kebal Flash grenade. Jangan diam di platform >3 detik (platform akan diruntuhkan).\n\n"
 		+ "POLA SERANGAN:\n"
-		+ "• Sapuan (oranye) bisa diblok tapi memakan 3x meter; injakan gelombang tanah (stomp, juga menghancurkan platform terdekat), Slam kepalan, dan hujan batu Fase 3 (merah) wajib dihindari.",
+		+ "• Sapuan lengan bisa diblok tapi memakan 3x meter; injakan gelombang tanah (stomp, juga menghancurkan platform terdekat), Slam kepalan, dan hujan batu Fase 3 tidak bisa diblok: wajib dihindari.",
 	"furnace": "CARA MENGALAHKAN:\n"
 		+ "• Dalam kondisi biasa tubuhnya keras dan hanya menerima 35% damage (hemat peluru berat/granat saat vent tertutup).\n"
 		+ "• Momen utama: tunggu VENTILASI BIRU di samping tubuhnya terbuka (muncul tulisan VENT TERBUKA & cincin biru selama 3 detik, makin sering di fase tinggi). Saat terbuka, SEMUA serangan (peluru, Frag, pisau, Murka) masuk damage x3 — serang habis-habisan saat itu!\n"
@@ -290,22 +332,22 @@ const BOSS_HINTS := {
 		+ "KEBAL & CATATAN:\n"
 		+ "• Saat ganti fase ia KEBAL ±1,2 detik (tunggu selesai & ambil amunisi). Kebal Flash grenade.\n\n"
 		+ "POLA SERANGAN:\n"
-		+ "• Semua serangannya MERAH (tidak ada yang bisa diblok): jalur api lantai, bola api ber-genangan, dinding api tinggi (Fase 2+), dan Meltdown seluruh lantai terbakar kecuali 3 celah aman (Fase 3).",
+		+ "• Tidak ada serangannya yang bisa diblok (semuanya api): jalur api lantai, bola api ber-genangan, dinding api tinggi (Fase 2+), dan Meltdown seluruh lantai terbakar kecuali 3 celah aman (Fase 3).",
 	"primewarden": "CARA MENGALAHKAN:\n"
 		+ "• Perhatikan PELAT EMAS di tubuhnya: sisi berpelat emas menahan 80% damage, sedangkan sisi terbuka (inti oranye) menerima damage +30% (x1,3)!\n"
 		+ "• Armor berpindah depan <-> belakang tiap 4–7 detik (muncul tulisan ARMOR BERPINDAH): segera dash ke sisi yang TIDAK berpelat emas dan bidik kepalanya untuk crit.\n"
-		+ "• Di Fase 2+, pancing Charge (oranye) menabrak dinding agar ia terhuyung 2,2 detik (damage +25%, pisau x3). Jangan diam di platform >3 detik (platform akan diruntuhkan).\n\n"
+		+ "• Di Fase 2+, pancing Charge (merunduk lama lalu melesat) menabrak dinding agar ia terhuyung 2,2 detik (damage +25%, pisau x3). Jangan diam di platform >3 detik (platform akan diruntuhkan).\n\n"
 		+ "KEBAL & CATATAN:\n"
 		+ "• Saat ganti fase (4 fase total) ia KEBAL ±1,2 detik: tahan tembakan & ambil amunisi drop-nya. Kebal Flash grenade.\n\n"
 		+ "POLA SERANGAN:\n"
-		+ "• Tebasan pink dan peluru orb bisa diblok, charge (oranye) memakan 3x meter. Slam, quake (Fase 3+), dan leap (merah) wajib dihindari dengan dash/lompat.",
+		+ "• Tebasan palu dan peluru orb bisa diblok, Charge memakan 3x meter. Slam, quake (Fase 3+), dan leap (melompat ke arahmu) tidak bisa diblok: dash / lompat.",
 	"sovereign": "CARA MENGALAHKAN:\n"
 		+ "• Tidak punya armor khusus: serang terus kapan saja tiap selesai Blink dan bidik kepalanya untuk crit besar.\n"
 		+ "• Momen krusial Fase 3 (OVERCHARGE): saat ia mengisi laser 1,8 detik, tubuhnya RENTAN (damage x2,5)! Tembak habis-habisan (butuh ±300+ damage) untuk membatalkannya -> ia langsung terhuyung 2,5 detik (damage +25%, pisau x3). Jika gagal batal, segera dash untuk menghindari laser atas + bawah sekaligus!\n\n"
 		+ "KEBAL & CATATAN:\n"
 		+ "• Saat ganti fase ia KEBAL ±1,2 detik: jangan buang peluru & ambil amunisi drop-nya. Kebal Flash grenade.\n\n"
 		+ "POLA SERANGAN:\n"
-		+ "• Tembakan sniper pink bisa diblok. Garis laser (merah) tidak bisa: crouch (S) untuk garis setinggi kepala, lompat untuk garis rendah, pindah untuk garis tegak — atau dash untuk menghindari semuanya (Fase 2: 2 laser, Fase 3: 3 laser).",
+		+ "• Tembakan sniper bisa diblok. Garis laser tidak bisa: crouch (S) untuk garis setinggi kepala, lompat untuk garis rendah, pindah untuk garis tegak — atau dash untuk menghindari semuanya (Fase 2: 2 laser, Fase 3: 3 laser).",
 	"mirror": "CARA MENGALAHKAN:\n"
 		+ "• Tidak punya armor khusus: bisa diserang kapan saja (bidik kepala untuk crit).\n"
 		+ "• Buka celah besar dengan 2 cara: (1) Lakukan BLOK SEMPURNA 3x terhadap pelurunya -> ia langsung terhuyung & terbuka 3 detik (damage +25%, pisau x3); (2) Sering GANTI SENJATA agar ia terhenti ±1 detik untuk menyesuaikan — manfaatkan jeda itu untuk menyerang gratis!\n"
@@ -313,7 +355,18 @@ const BOSS_HINTS := {
 		+ "KEBAL & CATATAN:\n"
 		+ "• Saat ganti fase ia KEBAL ±1,2 detik (tahan tembakan & ambil amunisi). Kebal Flash grenade.\n\n"
 		+ "POLA SERANGAN:\n"
-		+ "• Ia meniru senjatamu; semua pelurunya pink dan bisa diblok. Di Fase 2+, tiap serangan ke-4 ia melempar granat (merah, tidak bisa diblok): segera menjauh. Fase 3 menembak 1,5x lebih cepat.",
+		+ "• Ia meniru senjatamu; semua pelurunya bisa diblok, dan ritme bidiknya tetap per senjata (mudah dipelajari). Di Fase 2+, tiap serangan ke-4 ia melempar granat (tidak bisa diblok): segera menjauh. Fase 3 menembak 1,5x lebih cepat.",
+	"mulyono": "CARA MENGALAHKAN:\n"
+		+ "• Fase 1 (silat): Guard 3 pip, damage cuma 10%. Pecahkan dengan BLOK SEMPURNA combo tongkatnya (atas, bawah, lalu penutup yang ditarik paling lama). Guard pecah = encok 4 detik, damage x1,5.\n"
+		+ "• Fase 2 (ontel): sarungnya menahan tembakan dari DEPAN. Pancing seruduk ontelnya ke dinding (jatuh & encok) atau pindah ke belakangnya.\n"
+		+ "• Fase 3 (bakar sampah): badannya tahan panas (35%). Saat ia duduk NGETEH, damage x3: serang habis-habisan.\n"
+		+ "• Fase 4 (karpet sarung): blok tukikan sandalnya; mendarat = encok & terbuka.\n"
+		+ "• Fase 5: tembak TITIK ENCOK yang bersinar (pindah-pindah) untuk x3.\n\n"
+		+ "KEBAL & CATATAN:\n"
+		+ "• Kebal sebentar tiap ganti fase. Mulai fase 4 ia terbang.\n\n"
+		+ "POLA SERANGAN:\n"
+		+ "• Tidak bisa diblok: Sandal Kilat (melesat 3x bolak-balik: dash/lompat), hentakan kaki (lompati gelombangnya), bakar se-RT (cari celah), kelapa jatuh, sorot kacamata (laser), amukan terakhir.\n"
+		+ "• Bisa diblok: combo & tusukan tongkat, seruduk ontel (berat), tukikan sandal, batu akik, tembakan tiruan senjatamu.",
 	"architect": "CARA MENGALAHKAN:\n"
 		+ "• WAJIB bidik & tembak TITIK LEMAH YANG BERSINAR terang dengan senjata api untuk damage x3!\n"
 		+ "• Lokasi titik lemah berpindah tiap fase: F1 Kepala -> F2 Inti Dada -> F3 Orb Kiri -> F4 Bagian Dasar -> F5 Orb Berputar.\n"
@@ -322,7 +375,7 @@ const BOSS_HINTS := {
 		+ "• Tembakan di luar titik lemah hanya masuk 40% damage; pisau, Frag, dan Mode Murka hanya 50% (tidak bisa memicu x3 titik lemah) — utamakan senjata api presisi.\n"
 		+ "• Tiap ganti fase (5 fase total) ia KEBAL ±1,2 detik: tahan tembakan & ambil amunisi drop-nya. Kebal Flash grenade.\n\n"
 		+ "POLA SERANGAN:\n"
-		+ "• Peluru orb (pink) bisa diblok; hujan bom, Meltdown lantai terbakar (Fase 2+), laser (Fase 3+), dan quake (Fase 4+) semuanya MERAH (tidak bisa diblok): pakai dash dan cari celah di lantai (platform hancur di Fase 2, 4, 5). Di Fase 4+, tembak Bloater dari jauh.",
+		+ "• Peluru orb bisa diblok; hujan bom, Meltdown lantai terbakar (Fase 2+), laser (Fase 3+), dan quake (Fase 4+) tidak bisa diblok: pakai dash dan cari celah di lantai (platform hancur di Fase 2, 4, 5). Di Fase 4+, tembak Bloater dari jauh.",
 }
 
 const WAVE := {
@@ -343,8 +396,12 @@ const SCALING := {
 	"aggr_early": 0.035, "aggr_early_until": 10,             # windup/cooldown kroco: 0.86 (w5) -> 0.685 (w10)
 	"aggr_per_wave": 0.004, "aggr_floor": 0.55,              # lalu terus turun pelan: 0.61 (w29) -> 0.55 (w44+)
 	"boss_aggr_per_wave": 0.02, "boss_aggr_floor": 0.70,     # boss: 0.92 (w5) -> 0.82 (w10) -> 0.70 (w16+)
-	"windup_floor": {"block": 0.28, "red": 0.40},            # windup minimum kroco (detik)
-	"windup_floor_boss": {"block": 0.40, "red": 0.55},       # windup minimum boss (detik)
+	# Windup minimum (detik). "block" = serangan biasa yang bisa diblok; "red" = serangan kecil yang tak bisa
+	# diblok (tembakan/ludah); "fatal" = serangan berat (oranye) / besar tak bisa diblok (merah):
+	# ancang-ancang lebih panjang supaya pemain sempat memilih blok / dash / lompat.
+	"windup_floor": {"block": 0.28, "red": 0.40, "fatal": 0.60},
+	"windup_floor_boss": {"block": 0.40, "red": 0.55, "fatal": 0.75},
+	"fatal_aggr_min": 0.85,       # agresi wave tinggi hanya boleh memendekkan ancang-ancang fatal maks. 15%
 	"boss_intro_windup": 1.25,    # serangan baru di awal fase dipakai sekali dengan windup x ini
 	"cycle_hp": 1.25, "cycle_dmg": 1.15,   # tiap siklus setelah wave 50
 	"count_base": 9.0, "count_per_wave": 1.33, "count_cap": 75, "count_cap_max": 85,   # kroco: 15 (w6) -> 38 (w19) -> 75 (w49)
@@ -355,6 +412,28 @@ const SCALING := {
 	"price_per_wave": 0.025,
 	"ammo_mags_per_wave": 0.018,  # isi pickup amunisi: 1 magasin (w1) -> 1.9 (w50)
 	"supply_every": 15,
+}
+
+# Keterbacaan serangan musuh (tanpa tanda UI): pose ancang-ancang mencapai puncak lalu DIAM 'hold' detik
+# tepat sebelum memukul (sama untuk semua musuh -> ritme yang bisa dipelajari untuk blok sempurna).
+const ATTACK_READ := {
+	# Diam di puncak ancang-ancang. Lebih lama dari waktu reaksi manusia (~0,2 dtk): lihat diam -> klik
+	# kanan -> masih jatuh di jendela blok sempurna (0,20). Dipotong maks. hold_cap x ancang-ancang.
+	"hold": 0.25,
+	"hold_cap": 0.6,
+	# Blok sempurna kroco (bukan boss) = terhuyung. Kroco ber-poise (berat) lebih singkat.
+	# Nilai "parry_stagger" di ENEMIES (kalau ada) dipakai lebih dulu.
+	"parry_stagger": 1.0,
+	"parry_stagger_heavy": 0.5,
+	# Blok sempurna ke boss = TERSENTAK: semua gerak & hitungan serangannya berhenti sesaat (tidak memutus
+	# serangan, tanpa bonus damage). Maks. sekali per boss_flinch_gap detik (Duelist: tiap blok sempurna).
+	"boss_flinch": 0.3,
+	"boss_flinch_gap": 1.5,
+	"max_fatal_mobs": 1,       # kroco yang boleh ancang-ancang serangan fatal bersamaan
+	"max_windup_mobs": 3,      # kroco yang boleh ancang-ancang serangan apa pun bersamaan
+	"retry": [0.2, 0.45],      # kroco yang harus menunggu giliran mencoba lagi setelah sekian detik
+	"sfx_gap": 0.10,           # jeda minimum antar-suara ancang-ancang (keramaian tidak berisik)
+	"sfx_range": 420.0,        # suara ancang-ancang hanya untuk musuh sedekat ini dari pemain
 }
 
 # Tingkat kesulitan (dipilih saat Game baru, tersimpan di checkpoint).
@@ -495,12 +574,17 @@ var WEAPONS := {
 # =====================================================================================
 
 ## Urutan boss kampanye (wave 5, 10, ... 50). Sama dengan WaveManager.BOSS_ORDER.
-const BOSS_ORDER := ["warden", "matron", "duelist", "queen", "colossus", "furnace",
+## Duelist (wajib blok sempurna) sengaja di wave 30: pemain sudah ~25 wave berlatih blok sempurna di kroco.
+const BOSS_ORDER := ["warden", "matron", "queen", "colossus", "furnace", "duelist",
 	"primewarden", "sovereign", "mirror", "architect"]
+## Boss final kampanye: muncul sendirian tepat setelah boss wave 50 (wave teknis 51, label "FINAL").
+## Tidak masuk BOSS_ORDER (siklus & Endless tetap 10 boss).
+const FINAL_BOSS := {"id": "mulyono", "wave": 51}
+
 const BOSS_NAMES := {
 	"warden": "Warden", "matron": "Matron", "duelist": "Duelist", "queen": "Swarm Queen",
 	"colossus": "Colossus", "furnace": "Furnace", "primewarden": "Warden Prime",
-	"sovereign": "Sovereign", "mirror": "Mirror", "architect": "The Architect",
+	"sovereign": "Sovereign", "mirror": "Mirror", "architect": "The Architect", "mulyono": "Mbah Mulyono",
 }
 
 # ---------- F4: Perk (pilih 1 dari 3 setelah tiap boss) ----------
@@ -521,13 +605,13 @@ const PERKS := {
 	"fury_stack": {"name": "Amarah Menumpuk", "min_wave": 5, "value": 10.0,
 		"desc": "Batas isi bar Murka per wave +10."},
 	"fury_long": {"name": "Murka Panjang", "min_wave": 10, "value": 2.0, "exhaust": 1.0,
-		"desc": "Mode Murka +2 detik, kelelahan sesudahnya hanya 1 detik."},
+		"desc": "Bar Murka penuh +2 detik, kelelahan sesudahnya hanya 1 detik."},
 	"demolition": {"name": "Ahli Ledakan", "min_wave": 5, "value": 0.25, "stun_bonus": 1.0,
 		"desc": "Radius frag +25%, stun flash +1 detik."},
 	"eagle_eye": {"name": "Mata Elang", "min_wave": 5, "value": 0.4,
 		"desc": "Pengali headshot semua senjata +0,4."},
 	"steel_shield": {"name": "Perisai Baja", "min_wave": 10, "value": 2.0,
-		"desc": "Blok serangan berat (oranye) hanya memakan 2x meter, bukan 3x."},
+		"desc": "Blok serangan berat (seruduk, sapuan, cambuk) hanya memakan 2x meter, bukan 3x."},
 	"second_wind": {"name": "Napas Kedua", "min_wave": 15, "value": 1.0, "invuln": 1.5,
 		"desc": "Sekali per wave: serangan yang seharusnya membunuh menyisakan 1% HP + kebal 1,5 detik."},
 	"scavenger": {"name": "Pemulung", "min_wave": 5, "value": 0.08, "pity": 3,
@@ -651,9 +735,9 @@ const ACHIEVEMENTS := {
 	"first_boss": {"name": "Tumbang Juga", "desc": "Kalahkan Warden."},
 	"boss_hunter": {"name": "Pemburu Boss", "desc": "Kalahkan 5 boss berbeda.", "goal": 5, "stat": "_bosses_beaten", "title": "Pemburu"},
 	"conqueror": {"name": "Sang Penakluk", "desc": "Kalahkan 10 boss berbeda.", "goal": 10, "stat": "_bosses_beaten", "title": "Penakluk"},
-	"clear_easy": {"name": "Tamat (Easy)", "desc": "Selesaikan wave 50 di Easy."},
-	"clear_normal": {"name": "Tamat (Normal)", "desc": "Selesaikan wave 50 di Normal.", "reward": "Kostum Ayam Jagoan"},
-	"clear_hard": {"name": "Tamat (Hardcore)", "desc": "Selesaikan wave 50 di Hardcore.", "reward": "Kostum Ayam Emas", "title": "Legenda"},
+	"clear_easy": {"name": "Tamat (Easy)", "desc": "Kalahkan Mbah Mulyono (boss final) di Easy."},
+	"clear_normal": {"name": "Tamat (Normal)", "desc": "Kalahkan Mbah Mulyono (boss final) di Normal.", "reward": "Kostum Ayam Jagoan"},
+	"clear_hard": {"name": "Tamat (Hardcore)", "desc": "Kalahkan Mbah Mulyono (boss final) di Hardcore.", "reward": "Kostum Ayam Emas", "title": "Legenda"},
 	"endless_open": {"name": "Pintu Terbuka", "desc": "Buka Mode Endless (kalahkan boss wave 20)."},
 	"untouchable": {"name": "Tak Tersentuh", "desc": "Kalahkan 1 boss tanpa kena hit.", "title": "Tak Tersentuh"},
 	"dancer": {"name": "Penari", "desc": "Kalahkan 5 boss berbeda tanpa kena hit.", "goal": 5, "stat": "_nohit_bosses", "reward": "Kostum Ayam Bayangan"},
@@ -664,9 +748,10 @@ const ACHIEVEMENTS := {
 	"wholesale": {"name": "Borongan", "desc": "Bunuh 6 musuh dengan 1 frag."},
 	"silence": {"name": "Hening", "desc": "Kalahkan Duelist hanya dengan pisau dan blok."},
 	"old_pistol": {"name": "Pistol Tua", "desc": "Kalahkan Warden hanya dengan handgun."},
-	"pure": {"name": "Tanpa Bazoka", "desc": "Tamat wave 50 tanpa sekali pun memakai bazoka.", "title": "Murni"},
+	"pure": {"name": "Tanpa Bazoka", "desc": "Tamat (kalahkan boss final) tanpa sekali pun memakai bazoka.", "title": "Murni"},
 	"fury_first": {"name": "Jangan Panggil Aku...", "desc": "Aktifkan Mode Murka pertama kali."},
-	"fury_50": {"name": "Ayam Goreng Marah", "desc": "Aktifkan Mode Murka 50 kali.", "goal": 50, "stat": "fury_activations", "reward": "Mutator Amarah Pendekar"},
+	# Dihitung dari kill saat Murka aktif (bukan jumlah menyala: Murka bisa dinyala-matikan, jadi mudah di-spam).
+	"fury_50": {"name": "Ayam Goreng Marah", "desc": "Bunuh 500 musuh saat Mode Murka aktif.", "goal": 500, "stat": "fury_kills", "reward": "Mutator Amarah Pendekar"},
 	"unstoppable": {"name": "Tak Terbendung", "desc": "Perpanjang Mode Murka sampai batas maksimal."},
 	"rich": {"name": "Orang Kaya Baru", "desc": "Kumpulkan total Rp 50 juta.", "goal": 50000, "stat": "money_earned"},
 	"maxed": {"name": "Maksimal", "desc": "Upgrade satu senjata sampai semua level maksimal."},
@@ -706,8 +791,7 @@ const ENDLESS := {
 # ---------- F14: Latihan Boss ----------
 const PRACTICE := {
 	"upgrade_share": 0.69,      # bagian semua upgrade yang dimiliki "rata-rata pemain" di wave 50
-	"items": 2,                 # heal/frag/flash masing-masing
-}
+}   # item, amunisi, dan bar Murka selalu penuh (Progress.start_practice)
 
 # ---------- F11: Hit-stop & gerak lambat ----------
 const HIT_FX := {

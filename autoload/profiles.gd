@@ -56,7 +56,7 @@ func _build_dev_data(existing: Dictionary = {}) -> Dictionary:
 			achs[aid] = now
 	d["achievements"] = achs
 	var bosses: Dictionary = d.get("bosses", {})
-	for bid in GameConfig.BOSS_ORDER:
+	for bid in GameConfig.BOSS_ORDER + [GameConfig.FINAL_BOSS.id]:
 		var rec: Dictionary = bosses.get(bid, {})
 		rec["attempts"] = maxi(int(rec.get("attempts", 0)), 1)
 		rec["wins"] = maxi(int(rec.get("wins", 0)), 1)

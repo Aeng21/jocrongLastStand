@@ -285,6 +285,17 @@ static func build_settings_pages(parent: Node, on_back: Callable, on_show: Calla
 		Settings.set_hit_fx(not Settings.hit_fx)
 		hf_btn.text = hf_label.call())
 
+	var ac_label := func() -> String:
+		return "Bantuan tanda serangan musuh: %s" % ("Nyala" if Settings.attack_cues else "Mati")
+	var ac_btn := button(settings, ac_label.call(), Callable(), 11)
+	ac_btn.name = "AttackCuesToggle"
+	ac_btn.add_theme_font_override("font", title_font())
+	ac_btn.pressed.connect(func():
+		Settings.set_attack_cues(not Settings.attack_cues)
+		ac_btn.text = ac_label.call())
+	var ac_desc := label(settings, "    Mati = baca gerakan musuh sendiri. Nyala = tanda pink (bisa diblok), oranye (berat), merah (wajib hindar) di atas kepala", 10, Color("8a96aa"))
+	ac_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
 	divider(settings)
 	label(settings, "SUARA & KONTROL", 10, Color("9aa8bd"))
 	var b_aud := button(settings, "Pengaturan suara", func(): nav.call("settings_audio"), 11)

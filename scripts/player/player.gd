@@ -238,6 +238,17 @@ func _physics_process(delta: float) -> void:
 		visual.sync_state(self)
 		return
 
+	if fury.leaping:   # rantai ke boss/elite: melesat lurus ke samping target, tanpa gravitasi
+		dashing = false
+		velocity = fury.leap_velocity(delta)
+		move_and_slide()
+		if fury.leaping and (is_on_wall() or is_on_ceiling()):
+			fury.leap_blocked()
+		if not fury.leaping:
+			velocity = Vector2.ZERO
+		visual.sync_state(self)
+		return
+
 	if dashing:
 		_dash_left -= delta
 		velocity = Vector2(dash_dir * cfg.dash_speed, 0.0)

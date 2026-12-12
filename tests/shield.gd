@@ -16,7 +16,9 @@ func check(name: String, cond: bool) -> void:
 func wait(t: float) -> void:
 	await create_timer(t).timeout
 
-## Tunggu dalam waktu nyata (tidak ikut Engine.time_scale / gerak lambat).
+## Tunggu dalam waktu nyata (tidak ikut Engine.time_scale / gerak lambat). Untuk menahan tombol pakai
+## frames(n): jumlah frame fisika tidak bisa "terlewat" bila Godot tersendat (frame yang tertinggal dikejar),
+## sedangkan jam dinding bisa melompat sebelum game sempat melihat tombolnya.
 func wait_real(t: float) -> void:
 	await create_timer(t, true, false, true).timeout
 
@@ -474,7 +476,7 @@ func test_quick_swap() -> void:
 	await frames(2)
 	player.apply_weapon_wheel_drag(Vector2(32, 0))    # tmp
 	player.apply_weapon_wheel_drag(Vector2(-32, 0))   # sniper
-	await wait_real(0.25)
+	await frames(18)
 	Input.action_release("weapon_wheel")
 	await frames(2)
 	check("drag roda: senjata terpilih Sniper", w.current_id() == "sniper")
@@ -486,13 +488,13 @@ func test_quick_swap() -> void:
 	check("ketuk setelah drag: kembali ke Shotgun", w.current_id() == "shotgun")
 	# tahan lama tanpa geser = bukan ketuk (tidak ganti senjata)
 	Input.action_press("weapon_wheel")
-	await wait_real(0.35)
+	await frames(24)
 	Input.action_release("weapon_wheel")
 	await frames(2)
 	check("tahan lama tanpa geser: tidak ganti senjata", w.current_id() == "shotgun")
 	# Spasi ditahan, roda ditutup perisai lalu terbuka lagi: lepas cepat sesudahnya BUKAN ketuk
 	Input.action_press("weapon_wheel")
-	await wait_real(0.1)
+	await frames(6)
 	Input.action_press("block")
 	await frames(3)
 	Input.action_release("block")
@@ -522,9 +524,9 @@ func test_wheel_slow() -> void:
 	Input.action_press("weapon_wheel")
 	await frames(2)
 	check("baru ditekan (masih mungkin ketuk): waktu belum melambat", is_equal_approx(Engine.time_scale, 1.0))
-	await wait_real(0.4)
+	await frames(26)
 	check("ditahan: waktu melambat (%.2f)" % Engine.time_scale, absf(Engine.time_scale - lo) < 0.02)
-	await wait_real(1.3)
+	await frames(80)
 	check("lewat batas 1 dtk: kembali normal walau masih ditahan (%.2f)" % Engine.time_scale, is_equal_approx(Engine.time_scale, 1.0))
 	Input.action_release("weapon_wheel")
 	await frames(2)
@@ -532,14 +534,14 @@ func test_wheel_slow() -> void:
 	Input.action_press("weapon_wheel")
 	await frames(2)
 	player._wheel_max_drag = 30.0
-	await wait_real(0.2)
+	await frames(14)
 	check("geser: waktu melambat", Engine.time_scale < 0.5)
 	Input.action_release("weapon_wheel")
 	await frames(2)
 	check("lepas: waktu langsung normal", is_equal_approx(Engine.time_scale, 1.0))
 	# angkat perisai saat roda terbuka: roda tutup & waktu normal
 	Input.action_press("weapon_wheel")
-	await wait_real(0.4)
+	await frames(26)
 	Input.action_press("block")
 	await frames(3)
 	check("angkat perisai: roda tertutup & waktu normal", not player.weapon_wheel_open and is_equal_approx(Engine.time_scale, 1.0))
@@ -550,14 +552,14 @@ func test_wheel_slow() -> void:
 	var st = root.get_node("Settings")
 	st.hit_fx = false
 	Input.action_press("weapon_wheel")
-	await wait_real(0.4)
+	await frames(26)
 	check("hit_fx mati: roda tidak memperlambat waktu", is_equal_approx(Engine.time_scale, 1.0))
 	Input.action_release("weapon_wheel")
 	await frames(2)
 	st.hit_fx = true
 	# dijeda (Esc) saat roda terbuka: waktu kembali normal
 	Input.action_press("weapon_wheel")
-	await wait_real(0.4)
+	await frames(26)
 	paused = true
 	await wait_real(0.1)
 	check("game dijeda saat roda terbuka: waktu normal lagi", is_equal_approx(Engine.time_scale, 1.0))

@@ -1,13 +1,18 @@
 extends Node
 ## Mode Murka (ulti). Bar diisi dari damage ke musuh, kill, blok sempurna, dan terluka,
 ## tetapi MAKSIMAL GameConfig.FURY.wave_cap per wave, jadi bar penuh paling cepat ~3,3 wave.
-## Aktif (tombol "ulti"): ayam berkostum prajurit, dua pedang berantai, damage masuk berkurang.
-## Senjata api, perisai, dan granat mati. Setelah habis: kelelahan singkat.
+## Tombol "ulti" = nyala/mati (minimal FURY.min_activate, tiap menyala terpotong toggle_cost).
+## Selama aktif bar terkuras (penuh = FURY.duration detik); dimatikan sendiri = sisa bar disimpan,
+## kelelahan pendek + jeda reactivate_cd. Bar habis = kelelahan penuh.
+## Aktif: ayam berkostum prajurit, dua pedang berantai, damage masuk berkurang.
+## Senjata api, perisai, dan granat mati.
+## Damage ke boss dihitung boss_factor(): selalu di atas burst senjata api terkuat.
 ##
 ## Kontrol saat aktif (semua ikut mouse):
 ##   klik kiri        = tebas kipas tepat ke arah kursor (sudut bebas); 3x beruntun = combo berat;
 ##                      di udara + tahan S = hantam tanah
-##   klik kanan (aksi "block", tombol perisai) = tarik rantai ke arah kursor (1 musuh non-boss)
+##   klik kanan (aksi "block", tombol perisai) = rantai ke arah kursor: musuh kecil ditarik ke depan,
+##                      boss/elite = ayam melesat ke mereka
 ##   kiri + kanan     = putaran 360
 ##   dash             = dash tebas
 
@@ -19,8 +24,10 @@ var cfg: Dictionary
 var meter := 0.0
 var state := "idle"        # idle | activating | active | exhausted
 var state_t := 0.0         # waktu berjalan pada state sekarang
-var time_left := 0.0       # sisa durasi saat aktif
-var extend_used := 0.0
+var time_left := 0.0       # sisa durasi saat aktif (= meter / laju kuras)
+var extend_used := 0.0     # tambahan dari kill (detik) pada nyala sekarang
+var rearm := 0.0           # sisa jeda sebelum boleh menyala lagi (setelah dimatikan sendiri)
+var exhaust_len := 0.0     # lama kelelahan yang sedang berjalan
 var shout_t := -1.0        # >= 0: teriakan aktivasi sedang tampil (dipakai visual)
 
 # animasi serangan (dipakai visual): -1 = tidak berjalan, selain itu waktu berjalan
@@ -38,6 +45,9 @@ var slamming := false      # sedang meluncur turun (hantam tanah)
 var slam_t := -1.0         # animasi dampak hantam tanah
 var slam_point := Vector2.ZERO
 var dash_slash_t := -1.0   # animasi dash tebas
+var leaping := false       # rantai ke boss/elite: ayam sedang melesat ke target
+var _leap_dest := Vector2.ZERO
+var _leap_left := 0.0
 
 var _wave := -1
 var _wave_gain := 0.0
@@ -72,11 +82,26 @@ func is_exhausted() -> bool:
 func is_full() -> bool:
 	return meter >= float(cfg.max) - 0.001
 
-## Isi bar 0..1 (saat aktif: sisa durasi).
+## Bisa dinyalakan sekarang: diam, jeda nyala ulang habis, bar >= min_activate.
+func can_activate() -> bool:
+	if state != "idle" or rearm > 0.0:
+		return false
+	return _dev_unlimited() or meter >= float(cfg.min_activate) - 0.001
+
+## Isi bar 0..1 (saat aktif bar ini yang terkuras).
 func ratio() -> float:
-	if is_on():
-		return clampf(time_left / float(cfg.duration), 0.0, 1.0)
 	return clampf(meter / float(cfg.max), 0.0, 1.0)
+
+## Lama Murka bila bar penuh (detik), termasuk perk Murka Panjang & mutator Amarah Pendekar.
+func full_duration() -> float:
+	var d := float(cfg.duration) * (float(Progress.mutator_cfg().fury_dur_mult) if Progress.has_mutator("blade_fury") else 1.0)
+	if Progress.has_perk("fury_long"):
+		d += float(GameConfig.PERKS.fury_long.value)
+	return maxf(d, 0.1)
+
+## Isi bar yang terkuras per detik selama aktif.
+func drain_rate() -> float:
+	return float(cfg.max) / full_duration()
 
 ## Sisa isi yang masih boleh didapat di wave ini (0..cap).
 func wave_room() -> float:
@@ -106,6 +131,7 @@ func move_mult() -> float:
 func reset() -> void:
 	state = "idle"
 	time_left = 0.0
+	rearm = 0.0
 	shout_t = -1.0
 	_clear_anims()
 
@@ -116,6 +142,7 @@ func _clear_anims() -> void:
 	slam_t = -1.0
 	dash_slash_t = -1.0
 	slamming = false
+	leaping = false
 	combo_step = 0
 	_chain_pending = -1.0
 
@@ -190,7 +217,8 @@ func on_kill(e) -> void:
 		var ext := minf(float(cfg.kill_extend), max_ext - extend_used)
 		if ext > 0.0:
 			extend_used += ext
-			time_left += ext
+			meter = minf(meter + ext * drain_rate(), float(cfg.max))
+			time_left = meter / drain_rate()
 			if extend_used >= max_ext - 0.001:
 				Stats.on_fury_extend_max()
 		return
@@ -204,24 +232,20 @@ func on_hurt(dmg: float) -> void:
 	add(dmg * float(cfg.hurt_per_hp))
 
 # ---------- aktivasi ----------
+## Tombol ulti: menyalakan (true) atau, bila sedang aktif, mematikan (false).
 func try_activate() -> bool:
-	if _dev_unlimited() and is_active():   # mode develop: V lagi = matikan tanpa kelelahan
-		state = "idle"
-		state_t = 0.0
-		time_left = 0.0
-		_clear_anims()
-		ended.emit()
+	if is_active():
+		turn_off()
 		return false
-	if state != "idle" or not is_full():
+	if not can_activate():
 		return false
 	state = "activating"
 	state_t = 0.0
-	time_left = float(cfg.duration) * (float(Progress.mutator_cfg().fury_dur_mult) if Progress.has_mutator("blade_fury") else 1.0)
-	if Progress.has_perk("fury_long"):
-		time_left += float(GameConfig.PERKS.fury_long.value)
 	Stats.on_fury_activate()
 	extend_used = 0.0
-	meter = 0.0
+	if not _dev_unlimited():
+		meter = maxf(meter - float(cfg.toggle_cost), 0.0)
+	time_left = meter / drain_rate()
 	_full_announced = false
 	shout_t = 0.0
 	_clear_anims()
@@ -239,10 +263,29 @@ func _finish_activation() -> void:
 	Fx.screen_flash(0.12)
 	Fx.shake(6.0)
 
+## Dimatikan sendiri: sisa bar disimpan, kelelahan pendek, lalu jeda sebelum bisa menyala lagi.
+## Mode develop / mutator tak terbatas: langsung normal tanpa kelelahan.
+func turn_off() -> void:
+	if not is_active():
+		return
+	_clear_anims()
+	time_left = 0.0
+	state_t = 0.0
+	if _dev_unlimited():
+		state = "idle"
+	else:
+		state = "exhausted"
+		exhaust_len = minf(float(cfg.exhaust_manual), exhaust_time())
+		rearm = float(cfg.reactivate_cd)
+	ended.emit()
+
+## Bar habis: kelelahan penuh.
 func _end() -> void:
 	state = "exhausted"
 	state_t = 0.0
 	time_left = 0.0
+	meter = 0.0
+	exhaust_len = exhaust_time()
 	_clear_anims()
 	Fx.popup(player.global_position + Vector2(-14.0, -60.0), "kelelahan...", Color("c9b8a6"))
 	ended.emit()
@@ -255,13 +298,11 @@ func tick(delta: float) -> void:
 	_chain_cd = maxf(_chain_cd - delta, 0.0)
 	_slam_cd = maxf(_slam_cd - delta, 0.0)
 	_since_slash += delta
+	rearm = maxf(rearm - delta, 0.0)
 	if _chain_pending >= 0.0:
 		_chain_pending += delta
-	if _dev_unlimited():
-		if state == "idle":
-			meter = float(cfg.max)
-		elif state == "active":
-			time_left = float(cfg.duration)
+	if _dev_unlimited() and state != "exhausted":
+		meter = float(cfg.max)
 	if shout_t >= 0.0:
 		shout_t += delta
 		if shout_t > 2.2:
@@ -277,11 +318,13 @@ func tick(delta: float) -> void:
 			if state_t >= float(cfg.activate_time):
 				_finish_activation()
 		"active":
-			time_left -= delta
-			if time_left <= 0.0:
+			if not _dev_unlimited():
+				meter = maxf(meter - drain_rate() * delta, 0.0)
+			time_left = meter / drain_rate()
+			if meter <= 0.0:
 				_end()
 		"exhausted":
-			if state_t >= exhaust_time():
+			if state_t >= exhaust_len:
 				state = "idle"
 				state_t = 0.0
 
@@ -379,10 +422,78 @@ func damage_scale() -> float:
 	return Balance.hp_mult(Balance.current_wave()) * up
 
 func _hit(e, base: float, dir: Vector2, knock: float) -> void:
-	var dmg := base * damage_scale()
 	if bool(e.get("is_boss")):
-		dmg *= float(cfg.boss_damage_mult)
-	e.take_hit(dmg, dir, knock, Vector2.ZERO, 0.5, 1.0)
+		# Boss: titik kena = titik badan boss terdekat dari kursor, jadi titik lemah (Architect, kantong Queen)
+		# bisa dibidik seperti peluru. crit_mult 1.0: pedang tidak mendapat bonus headshot.
+		e.take_hit(base * boss_factor(), dir, knock, _aim_point_on(e), 0.5, 1.0)
+		return
+	e.take_hit(base * damage_scale(), dir, knock, Vector2.ZERO, 0.5, 1.0)
+
+## Titik di kotak kena musuh yang paling dekat dengan kursor.
+func _aim_point_on(e) -> Vector2:
+	var r := _enemy_rect(e)
+	var m: Vector2 = player.get_global_mouse_position()
+	var p := Vector2(clampf(m.x, r.position.x, r.end.x), clampf(m.y, r.position.y, r.end.y))
+	return p if p != Vector2.ZERO else Vector2(0.01, 0.0)
+
+# ---------- damage ke boss: selalu di atas burst senjata api ----------
+## Detik nyata satu jeda yang dibulatkan ke atas ke frame fisika (jeda habis dicek tiap frame).
+static func _frames(t: float) -> float:
+	var hz := float(Engine.physics_ticks_per_second)
+	return ceilf(t * hz - 0.001) / hz
+
+## Damage dasar (tanpa pengali) dari menahan klik kiri selama t detik: tebas, tebas, combo berat, ulang.
+func rotation_burst(t: float) -> float:
+	var time := 0.0
+	var dmg := 0.0
+	var step := 0
+	while time <= t + 0.0001:
+		step += 1
+		var heavy := step % 3 == 0
+		dmg += float(cfg.slash_damage) * (float(cfg.combo_mult) if heavy else 1.0)
+		time += _frames(float(cfg.combo_cooldown if heavy else cfg.slash_cooldown))
+		if heavy and Settings.hit_fx:   # hitstop combo berat ikut memakan waktu nyata
+			time += _frames(float(cfg.combo_hitstop))
+	return dmg
+
+## Damage satu senjata api selama t detik ke satu target: magasin penuh, semua peluru & pelet kena,
+## reload langsung saat kosong; porsi FURY.boss_burst_crit dianggap headshot (0 = semua badan).
+## s = statistik efektif (Progress.effective: sudah termasuk upgrade, Arsenal Sultan, Mata Elang).
+## (Perk Eksekutor tidak dihitung: tebasan Murka ke boss juga mendapatkannya.)
+static func gun_burst(s: Dictionary, t: float) -> float:
+	var crit_rate := clampf(float(GameConfig.FURY.boss_burst_crit), 0.0, 1.0)
+	var shot := float(s.damage) * int(s.pellets) * (1.0 + crit_rate * (maxf(float(s.crit_mult), 1.0) - 1.0))
+	var no_reload := Progress.has_mutator("sultan_arsenal") and bool(Progress.mutator_cfg().sultan_no_reload)
+	var iv := maxf(_frames(float(s.fire_interval)), 0.001)
+	var rl := 0.0 if no_reload else _frames(float(s.reload_time))
+	var mag := maxi(int(s.mag_size) / maxi(int(s.ammo_per_shot), 1), 1)
+	var time := 0.0
+	var dmg := 0.0
+	var left := mag
+	while time <= t + 0.0001:
+		dmg += shot
+		left -= 1
+		if left <= 0:
+			left = mag
+			time += rl
+		else:
+			time += iv
+	return dmg
+
+## Burst t detik senjata api terkuat yang dimiliki pemain.
+func best_gun_burst(t: float) -> float:
+	var ids: Array = player.weapons.ids if player and player.get("weapons") and player.weapons else GameConfig.WEAPON_ORDER
+	var best := 0.0
+	for id in ids:
+		if GameConfig.WEAPONS.has(String(id)):
+			best = maxf(best, gun_burst(Progress.effective(String(id)), t))
+	return best
+
+## Pengali damage pedang ke boss: menahan klik kiri boss_burst_time detik = margin x burst senjata terkuat.
+## (Putaran, hantam, dash tebas menambah di atasnya.) Tidak ikut skala HP kroco per wave, sama seperti peluru.
+func boss_factor() -> float:
+	var t := float(cfg.boss_burst_time)
+	return float(cfg.boss_burst_margin) * best_gun_burst(t) / maxf(rotation_burst(t), 1.0)
 
 func _enemy_rect(e) -> Rect2:
 	return e.get_hit_rect() if e.has_method("get_hit_rect") else e.get_hurtbox()
@@ -424,7 +535,7 @@ func _slash(ang: float) -> void:
 		Fx.popup(c + dir * 40.0 + Vector2(-10.0, -16.0), "DUAR!", Color("ffb24a"))
 		Fx.shake(5.0 if any else 2.5)
 		if any:
-			Fx.hitstop(0.05)
+			Fx.hitstop(float(cfg.combo_hitstop))
 	elif any:
 		Fx.shake(2.0)
 
@@ -499,19 +610,27 @@ func _spin() -> void:
 		Fx.shake(4.0)
 		Fx.hitstop(0.04)
 
-## Lempar rantai ke arah kursor; musuh non-boss terdekat di garis itu ditarik mendekat dan terhuyung.
-func _chain_pull() -> void:
+## Boss atau elite (HP dasar >= elite_hp): rantai menarik AYAMNYA, bukan musuhnya.
+func is_big(e) -> bool:
+	if bool(e.get("is_boss")):
+		return true
+	return float(GameConfig.ENEMIES.get(String(e.get("type_id")), {}).get("hp", 0.0)) >= float(cfg.elite_hp)
+
+## Lempar rantai ke arah kursor, kena musuh terdekat di garis itu:
+## - musuh kecil (termasuk terbang): ditarik penuh ke depan dada lalu terhuyung;
+## - boss / elite: ayam melesat ke depan mereka (elite non-boss ikut terhuyung, boss tidak).
+func _chain_pull(ang := NAN) -> void:
 	Stats.tutorial("fury_chain")
 	_chain_cd = float(cfg.chain_cooldown)
 	chain_t = 0.0
 	var c := _chest()
-	var dir := Vector2.RIGHT.rotated(aim_from_chest())
+	var dir := Vector2.RIGHT.rotated(aim_from_chest() if is_nan(ang) else ang)
 	var rng := float(cfg.chain_range)
 	chain_point = c + dir * rng
 	var best = null
 	var best_d := INF
 	for e in get_tree().get_nodes_in_group("enemies"):
-		if bool(e.get("is_boss")):
+		if bool(e.get("dead")):
 			continue
 		var ec: Vector2 = _enemy_rect(e).get_center()
 		var to := ec - c
@@ -526,12 +645,64 @@ func _chain_pull() -> void:
 	Sfx.play("throw", -4.0, 0.8)
 	if best == null:
 		return
-	chain_point = _enemy_rect(best).get_center()
+	var r := _enemy_rect(best)
+	chain_point = r.get_center()
+	var big := is_big(best)
 	var toward := signf(c.x - best.global_position.x)
-	_hit(best, float(cfg.chain_damage), Vector2(toward if toward != 0.0 else 1.0, 0.0), float(cfg.chain_pull))
-	if is_instance_valid(best) and not best.dead:
-		if best.get("flying"):   # musuh terbang: tarik langsung mendekat
-			var tw: Tween = best.create_tween()
-			tw.tween_property(best, "global_position", best.global_position.lerp(c, 0.6), 0.15)
-		best.stagger(0.9)
+	_hit(best, float(cfg.chain_damage), Vector2(toward if toward != 0.0 else 1.0, 0.0), 0.0)
+	if not is_instance_valid(best) or best.dead:
+		return
+	if big:
+		_start_leap(r)
+		if not bool(best.get("is_boss")):
+			best.stagger(float(cfg.chain_stagger))
+		Fx.popup(chain_point + Vector2(-10.0, -20.0), "HIYAAA!", Color("ffb24a"))
+		return
+	# musuh kecil: tarik penuh sampai depan dada (yang terbang ikut turun ke tinggi dada)
+	var side := signf(best.global_position.x - c.x)
+	if side == 0.0:
+		side = float(player.facing)
+	var want_center := Vector2(c.x + side * (float(cfg.chain_front) + r.size.x * 0.5), r.get_center().y)
+	if best.get("flying"):
+		want_center.y = c.y
+	var dest: Vector2 = best.global_position + (want_center - r.get_center())
+	dest.x = clampf(dest.x, 8.0, GameConfig.ARENA_W - 8.0)
+	var tw: Tween = best.create_tween()
+	tw.tween_property(best, "global_position", dest, float(cfg.chain_pull_time))
+	best.stagger(float(cfg.chain_stagger))
 	Fx.popup(chain_point + Vector2(-10.0, -20.0), "KEMARI!", Color("ffb24a"))
+
+# ---------- rantai ke boss/elite: ayam melesat ----------
+## Titik tujuan: tepat di samping target (sisi yang menghadap pemain), dada setinggi pusat target.
+func _start_leap(r: Rect2) -> void:
+	var side := signf(player.global_position.x - r.get_center().x)
+	if side == 0.0:
+		side = -float(player.facing)
+	var half_w := float(GameConfig.PLAYER.width) * 0.5
+	var chest_h := float(GameConfig.PLAYER.stand_height) * 0.55
+	_leap_dest = Vector2(r.get_center().x + side * (r.size.x * 0.5 + float(cfg.chain_leap_gap) + half_w),
+		r.get_center().y + chest_h)
+	_leap_dest.x = clampf(_leap_dest.x, half_w, GameConfig.ARENA_W - half_w)
+	# target di lantai: jangan menembus ke bawah lantai tempat pemain berdiri
+	if player.is_on_floor():
+		_leap_dest.y = minf(_leap_dest.y, player.global_position.y)
+	_leap_left = float(cfg.chain_leap_max)
+	leaping = true
+	Sfx.play("dash", -3.0, 0.8)
+
+## Dipanggil Player setiap frame selama leaping (sebelum move_and_slide). Mengembalikan kecepatan.
+func leap_velocity(delta: float) -> Vector2:
+	_leap_left -= delta
+	var to: Vector2 = _leap_dest - player.global_position
+	var spd := float(cfg.chain_leap_speed)
+	if to.length() <= spd * delta:   # sampai frame ini
+		leaping = false
+		return to / maxf(delta, 0.001)
+	if _leap_left <= 0.0:            # batas waktu (target terlalu jauh / terhalang)
+		leaping = false
+		return Vector2.ZERO
+	return to.normalized() * spd
+
+## Dipanggil Player setelah move_and_slide saat melesat: menabrak dinding/platform = berhenti.
+func leap_blocked() -> void:
+	leaping = false

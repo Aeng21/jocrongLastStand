@@ -1670,7 +1670,7 @@ func _build_wardrobe_page(parent: Node) -> VBoxContainer:
 # =============================== LATIHAN BOSS ===============================
 func _build_practice_page(parent: Node) -> VBoxContainer:
 	var page := _page(parent, "LATIHAN BOSS")
-	var sub := UI.label(page, "Tantang ulang boss yang sudah dikalahkan · Perlengkapan standar · Catat waktu terbaik.", 8, Color("9aa8bd"))
+	var sub := UI.label(page, "Tantang ulang boss yang sudah dikalahkan · Perlengkapan penuh · Catat waktu terbaik.", 8, Color("9aa8bd"))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 	# Pemilih tingkat kesulitan bergaya tab warna
@@ -1693,7 +1693,7 @@ func _build_practice_page(parent: Node) -> VBoxContainer:
 		for dk in diff_btns:
 			PAGES._style_diff_btn(diff_btns[dk], String(dk), String(dk) == String(_practice_state.diff))
 		UI.clear(grid)
-		for id_v in GameConfig.BOSS_ORDER:
+		for id_v in GameConfig.BOSS_ORDER + [GameConfig.FINAL_BOSS.id]:
 			var id := String(id_v)
 			var open := Profiles.boss_defeated(id)
 			var rec: Dictionary = Profiles.boss_record(id) if open else {}
@@ -1742,7 +1742,7 @@ func _build_practice_page(parent: Node) -> VBoxContainer:
 			var top := HBoxContainer.new()
 			top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			v.add_child(top)
-			var wl := UI.label(top, "W%d" % wnum, 7, Color("9aa8bd") if open else Color("586278"))
+			var wl := UI.label(top, "FINAL" if id == String(GameConfig.FINAL_BOSS.id) else "W%d" % wnum, 7, Color("9aa8bd") if open else Color("586278"))
 			wl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			wl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			if nohit:
@@ -1860,7 +1860,7 @@ func _build_endless_page(parent: Node) -> VBoxContainer:
 			var lt := UI.label(lv, "MODE ENDLESS TERKUNCI", 13, Color("ff767e"))
 			lt.add_theme_font_override("font", UI.title_font())
 			lt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			var ld := UI.label(lv, "Kalahkan boss Wave %d (Swarm Queen) di Mode Kampanye untuk membuka arena bertahan hidup tanpa akhir." % int(GameConfig.ENDLESS.unlock_boss_wave), 10, Color("dce4f2"))
+			var ld := UI.label(lv, "Kalahkan boss Wave %d (%s) di Mode Kampanye untuk membuka arena bertahan hidup tanpa akhir." % [int(GameConfig.ENDLESS.unlock_boss_wave), String(GameConfig.BOSS_NAMES.get(GameConfig.BOSS_ORDER[int(float(GameConfig.ENDLESS.unlock_boss_wave) / 5.0) - 1], "boss"))], 10, Color("dce4f2"))
 			ld.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			ld.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			ld.custom_minimum_size.x = 360.0

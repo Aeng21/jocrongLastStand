@@ -217,6 +217,8 @@ static func _capture_player(p: Node) -> Dictionary:
 			"state_t": float(f.state_t),
 			"time_left": float(f.time_left),
 			"extend_used": float(f.extend_used),
+			"rearm": float(f.rearm),
+			"exhaust_len": float(f.exhaust_len),
 			"wave": int(f._wave),
 			"wave_gain": float(f._wave_gain),
 			"slash_cd": float(f._slash_cd),
@@ -389,7 +391,7 @@ static func restore(arena: Node, d: Dictionary) -> bool:
 		wm.boss_alive = true
 		wm.current_boss_id = String(restored_boss.type_id)
 		arena.hud.bind_boss(restored_boss)
-		Sfx.play_music("boss_final" if String(restored_boss.type_id) == "architect" else "boss")
+		Sfx.play_music("boss_final" if String(restored_boss.type_id) in ["architect", String(GameConfig.FINAL_BOSS.id)] else "boss")
 	else:
 		wm.boss_alive = false
 		wm.current_boss_id = ""
@@ -548,6 +550,10 @@ static func _restore_player(p: Node, pd: Dictionary) -> void:
 	f.state_t = float(fd.get("state_t", 0.0))
 	f.time_left = float(fd.get("time_left", 0.0))
 	f.extend_used = float(fd.get("extend_used", 0.0))
+	if f.is_on() and f.meter <= 0.0 and f.time_left > 0.0:   # simpanan versi lama: durasi tetap -> isi bar
+		f.meter = minf(f.time_left * f.drain_rate(), float(GameConfig.FURY.max))
+	f.rearm = float(fd.get("rearm", 0.0))
+	f.exhaust_len = float(fd.get("exhaust_len", f.exhaust_time()))
 	f._wave = int(fd.get("wave", -1))
 	f._wave_gain = float(fd.get("wave_gain", 0.0))
 	f._slash_cd = float(fd.get("slash_cd", 0.0))

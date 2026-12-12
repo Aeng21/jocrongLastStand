@@ -233,7 +233,8 @@ func test_confirm() -> void:
 	pg.save_checkpoint(6, player)
 	check("checkpoint ada", pg.has_checkpoint())
 	var go = load("res://scripts/ui/game_over.gd").new()
-	go.wave_reached = 3
+	go.wave_reached = 5
+	go.died_in_boss = true   # boss pertama (W5): tidak ada checkpoint sebelumnya -> opsi Wave 1
 	arena.add_child(go)
 	await process_frame
 	var btn: Button = null
@@ -270,6 +271,54 @@ func test_confirm() -> void:
 	check("menu utama: Game baru meminta konfirmasi bila ada checkpoint", menu.get_node_or_null("Confirm") != null and pg.has_checkpoint())
 	menu.queue_free()
 	pg.delete_checkpoint()
+	await test_back_checkpoint()
+
+## Kalah di boss W10 -> opsi mundur ke checkpoint W6 (bukan Wave 1). Kalah di wave biasa -> tanpa opsi Wave 1.
+func test_back_checkpoint() -> void:
+	print("--- mundur ke checkpoint sebelum boss ---")
+	var pg = root.get_node("Progress")
+	reset_player()
+	pg.new_game()
+	pg.delete_checkpoint()
+	pg.money = 600
+	pg.save_checkpoint(6, player)       # setelah boss W5
+	pg.money = 1500
+	pg.save_checkpoint(10, player)      # sampai di boss W10: checkpoint utama maju
+	pg.save_boss_checkpoint(10, player)
+	check("checkpoint utama W10, titik mundur W6", pg.checkpoint_wave() == 10 and pg.base_checkpoint_wave() == 6)
+	var go = load("res://scripts/ui/game_over.gd").new()
+	go.wave_reached = 10
+	go.died_in_boss = true
+	arena.add_child(go)
+	await process_frame
+	var texts: Array = []
+	for b in go.find_children("*", "Button", true, false):
+		texts.append(b.text)
+	check("boss W10: tombol 'Ulang dari checkpoint (W6)' ada", go.find_child("BackCheckpoint", true, false) != null and "Ulang dari checkpoint (W6)" in texts)
+	check("boss W10: tidak ada 'Ulangi dari Wave 1'", not ("Ulangi dari Wave 1" in texts))
+	go.find_child("BackCheckpoint", true, false).pressed.emit()
+	await process_frame
+	var dlg = go.get_node_or_null("Confirm")
+	check("mundur meminta konfirmasi", dlg != null and pg.checkpoint_wave() == 10)
+	pg.money = 0
+	check("load_base_checkpoint berhasil", pg.load_base_checkpoint())
+	check("kembali ke W6 dengan uang saat itu", pg.start_wave == 6 and pg.money == 600)
+	check("checkpoint utama jadi W6, checkpoint boss hilang", pg.checkpoint_wave() == 6 and not pg.has_boss_checkpoint())
+	go.queue_free()
+	arena.get_tree().paused = false
+	# kalah di wave biasa (mis. W8, checkpoint W6): hanya 'Lanjut checkpoint', tanpa Wave 1
+	var go2 = load("res://scripts/ui/game_over.gd").new()
+	go2.wave_reached = 8
+	arena.add_child(go2)
+	await process_frame
+	var texts2: Array = []
+	for b in go2.find_children("*", "Button", true, false):
+		texts2.append(b.text)
+	check("wave biasa: ada 'Lanjut checkpoint (W6)', tanpa 'Ulangi dari Wave 1'", "Lanjut checkpoint (W6)" in texts2 and not ("Ulangi dari Wave 1" in texts2))
+	go2.queue_free()
+	arena.get_tree().paused = false
+	pg.delete_checkpoint()
+	check("hapus checkpoint juga menghapus titik mundur", pg.base_checkpoint_wave() == 0)
 
 func test_ammo() -> void:
 	print("--- drop amunisi ---")

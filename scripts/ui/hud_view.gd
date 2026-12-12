@@ -251,10 +251,11 @@ func _draw_fury() -> void:
 	var ms := Time.get_ticks_msec()
 	var t_sec := float(ms) / 1000.0
 	var full: bool = f.is_full() and f.state == "idle"
+	var ready: bool = f.can_activate()   # bisa dinyalakan (>= batas minimal, jeda selesai)
 	var on: bool = f.is_on()
 	var exh: bool = f.is_exhausted()
 	var low_warn: bool = f.is_active() and float(f.time_left) < 2.0 and not (Progress.dev_mode and Progress.dev_fury)
-	var col := Color("ff4824") if on else (Color("ff3a2a") if full else (Color("6f7682") if exh else Color("c8402e")))
+	var col := Color("ff4824") if on else (Color("ff3a2a") if ready else (Color("6f7682") if exh else Color("c8402e")))
 	if low_warn and int(ms / 110) % 2 == 0:
 		col = Color("ff9e44")
 	var panel_r := Rect2(6, 57, 132, 15)
@@ -275,6 +276,9 @@ func _draw_fury() -> void:
 	var bar := Rect2(35, 61, 65, 7)
 	var back_col := Color(0.08, 0.08, 0.10) if exh else Color(0.14, 0.04, 0.04)
 	_bar(bar, f.ratio(), col, back_col)
+	# Garis batas minimal untuk menyalakan
+	var min_x: float = bar.position.x + bar.size.x * float(GameConfig.FURY.min_activate) / float(GameConfig.FURY.max)
+	draw_rect(Rect2(min_x, bar.position.y - 1.0, 1.0, bar.size.y + 2.0), Color(1.0, 0.85, 0.55, 0.75))
 
 	# Bayangan sisa kapasitas wave_room() saat mengisi
 	if f.state == "idle" and not full:
@@ -304,6 +308,8 @@ func _draw_fury() -> void:
 	if full:
 		label = "[%s]" % Settings.action_text("ulti")
 		lcol = GOLD if int(ms / 220) % 2 == 0 else Color("ff9e5a")
+	elif ready:
+		lcol = GOLD
 	elif on:
 		label = "MURKA" if (Progress.dev_mode and Progress.dev_fury) else ("%.1fs" % maxf(float(f.time_left), 0.0))
 		lcol = GOLD if not low_warn else (Color("ff5a4a") if int(ms / 110) % 2 == 0 else GOLD)
@@ -326,12 +332,12 @@ func _draw_wave() -> void:
 	var accent := CRIMSON if is_boss_next else GOLD
 	_panel(Rect2(206, 6, 228, 30), accent)
 	if is_inter:
-		var title := "%s %d" % ["BOSS WAVE" if is_boss_next else "WAVE", nxt]
+		var title := "BOSS FINAL" if waves.is_final_wave(nxt) else "%s %d" % ["BOSS WAVE" if is_boss_next else "WAVE", nxt]
 		_text(Vector2(206, 20), title, 12, Color("ff8085") if is_boss_next else Color.WHITE, 228.0, HORIZONTAL_ALIGNMENT_CENTER)
 		var blink := 0.68 + 0.32 * sin(Time.get_ticks_msec() / 220.0)
 		_text(Vector2(206, 32), "Tekan [%s] untuk mulai" % Settings.action_text("next_wave"), 8, Color(GOLD, blink), 228.0, HORIZONTAL_ALIGNMENT_CENTER)
 	else:
-		_text(Vector2(206, 20), "WAVE %d" % waves.wave, 12, Color.WHITE, 228.0, HORIZONTAL_ALIGNMENT_CENTER)
+		_text(Vector2(206, 20), "BOSS FINAL" if waves.is_final_wave(waves.wave) else "WAVE %d" % waves.wave, 12, Color.WHITE, 228.0, HORIZONTAL_ALIGNMENT_CENTER)
 		_text(Vector2(206, 32), "Sisa musuh: %d" % waves.remaining(), 8, Color("a6b4c8"), 228.0, HORIZONTAL_ALIGNMENT_CENTER)
 
 # ---------- uang ----------

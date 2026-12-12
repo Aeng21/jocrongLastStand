@@ -19,7 +19,7 @@ var _hitstop := false
 var _light_tex: Texture2D
 var _active_fx_lights := 0
 const MAX_FX_LIGHTS := 3
-var _active_popups: Array[Label] = []
+var _active_popups: Array = []   # tanpa tipe: isinya bisa saja sudah dihapus node lain
 const MAX_POPUPS := 28
 
 func try_acquire_fx_light() -> bool:
@@ -50,29 +50,57 @@ func light_texture() -> Texture2D:
 func _parent() -> Node:
 	return root if is_instance_valid(root) else get_tree().root
 
+## Performa: label popup dipakai ulang (pool), bukan dibuat & dihapus tiap angka damage.
+## Tampilan, gerak, durasi & batas jumlahnya sama persis dengan sebelumnya.
+var _popup_pool: Array = []
+var _popup_tweens := {}   # Label -> Tween yang sedang berjalan
+
+func _popup_usable(l, parent: Node) -> bool:
+	return is_instance_valid(l) and not l.is_queued_for_deletion() and l.get_parent() == parent
+
+func _recycle_popup(l) -> void:
+	_active_popups.erase(l)
+	var tw: Tween = _popup_tweens.get(l)
+	_popup_tweens.erase(l)
+	if tw and tw.is_valid():
+		tw.kill()
+	if is_instance_valid(l) and not l.is_queued_for_deletion():
+		l.visible = false
+		_popup_pool.append(l)
+
 func popup(pos: Vector2, text: String, color := Color.WHITE) -> void:
-	# Bersihkan referensi popup lama & batasi jumlah serentak agar burst Shotgun/TMP tidak membanjiri scene tree.
+	# Batasi jumlah serentak agar burst Shotgun/TMP tidak membanjiri layar (popup tertua disingkirkan).
 	while _active_popups.size() >= MAX_POPUPS:
-		var old: Label = _active_popups.pop_front()
-		if is_instance_valid(old):
-			old.queue_free()
-	var l := Label.new()
+		_recycle_popup(_active_popups.pop_front())
+	var parent := _parent()
+	var l: Label = null
+	while not _popup_pool.is_empty():
+		var c = _popup_pool.pop_back()   # cek dulu masih ada, baru dipakai
+		if _popup_usable(c, parent):
+			l = c
+			break
+		_popup_tweens.erase(c)
+	if l == null:
+		l = Label.new()
+		l.z_index = 50
+		l.add_theme_font_size_override("font_size", 10)
+		l.add_theme_color_override("font_outline_color", Color.BLACK)
+		l.add_theme_constant_override("outline_size", 3)
+		parent.add_child(l)
+	else:
+		parent.move_child(l, -1)   # urutan gambar sama seperti label yang baru ditambahkan
+		l.visible = true
+		l.modulate.a = 1.0
 	l.text = text
+	l.size = Vector2.ZERO
 	l.position = pos + Vector2(-8, 0)
-	l.z_index = 50
-	l.add_theme_font_size_override("font_size", 10)
 	l.add_theme_color_override("font_color", color)
-	l.add_theme_color_override("font_outline_color", Color.BLACK)
-	l.add_theme_constant_override("outline_size", 3)
-	_parent().add_child(l)
 	_active_popups.append(l)
 	var t := l.create_tween()
+	_popup_tweens[l] = t
 	t.tween_property(l, "position:y", l.position.y - 28.0, 0.55)
 	t.parallel().tween_property(l, "modulate:a", 0.0, 0.55)
-	t.tween_callback(func():
-		_active_popups.erase(l)
-		if is_instance_valid(l):
-			l.queue_free())
+	t.tween_callback(_recycle_popup.bind(l))
 
 func explosion(pos: Vector2, radius: float, color: Color, flash := false) -> void:
 	_burst(pos, radius, color, "flash" if flash else "blast", 0.4)

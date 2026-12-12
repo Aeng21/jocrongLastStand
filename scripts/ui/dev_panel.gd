@@ -367,8 +367,10 @@ func _rebuild() -> void:
 	var order: Array = _arena().waves.BOSS_ORDER if _arena() else []
 	for i in order.size():
 		ob.add_item("Wave %d - %s" % [(i + 1) * 5, String(order[i]).capitalize()], i)
+	ob.add_item("FINAL - %s" % String(GameConfig.BOSS_NAMES.get(GameConfig.FINAL_BOSS.id, "")), order.size())
 	bh.add_child(ob)
-	UI.button(bh, "Lawan!", func(): _jump_boss((ob.selected + 1) * 5), 12)
+	UI.button(bh, "Lawan!", func():
+		_jump_boss(int(GameConfig.FINAL_BOSS.wave) if ob.selected >= order.size() else (ob.selected + 1) * 5), 12)
 
 	UI.divider(_body)
 	# --- 4. UPGRADE INSTAN ---

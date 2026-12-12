@@ -1,5 +1,5 @@
 extends "res://scripts/enemies/boss.gd"
-## Boss wave 25 "Colossus": raksasa batu lambat yang MENGUBAH ARENA.
+## Boss wave 20 "Colossus": raksasa batu lambat yang MENGUBAH ARENA.
 ## - Armor depan menahan 75% damage. Ia menoleh lambat -> lompat/dash ke belakang, tembak INTI di punggung (x1.5).
 ## - sweep: sapuan lengan di tanah (lompat). stomp: gelombang tanah + MENGHANCURKAN platform terdekat pemain.
 ## - Fase 2: slam kepalan ke posisi pemain (tertanda); kepalan tersangkut = terhuyung 3 detik, damage x1.25.

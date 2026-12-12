@@ -65,7 +65,9 @@ func _choose(delta: float) -> void:
 		_begin_windup("grenade", 0.6, false)          # merah: menjauh
 		return
 	_shots += 1
-	_begin_windup(wid, float(WINDUP.get(wid, 0.4)), true)   # semua pelurunya pink: bisa diblok
+	# semua pelurunya bisa diblok; tempo bidik TETAP (tidak dipercepat agresi wave) supaya ritme
+	# blok sempurna bisa dipelajari (boss ini terbuka setelah 3 blok sempurna)
+	_begin_windup(wid, float(WINDUP.get(wid, 0.4)), true, true, false, true)
 
 func _aim() -> float:
 	return (player.global_position + Vector2(0.0, -22.0) - (global_position + Vector2(facing * 11.0, -26.0))).angle()

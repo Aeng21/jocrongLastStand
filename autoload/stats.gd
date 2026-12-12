@@ -206,7 +206,7 @@ func on_wave_cleared(n: int) -> void:
 			wb[Progress.difficulty] = n
 			Profiles.data["wave_best"] = wb
 			_dirty = true
-		if n == 50:
+		if n == int(GameConfig.FINAL_BOSS.wave):   # tamat = boss final (Mbah Mulyono) dikalahkan
 			unlock("clear_" + Progress.difficulty)
 			if int(Progress.run.get("bazookas", 0)) == 0:
 				unlock("pure")

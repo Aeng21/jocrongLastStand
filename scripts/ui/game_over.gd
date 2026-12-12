@@ -313,7 +313,15 @@ func _build_campaign() -> void:
 		var retry_same := died_in_boss and Progress.has_boss_checkpoint() and Progress.boss_checkpoint_wave() == Progress.checkpoint_wave()
 		if Progress.has_checkpoint() and not retry_same:   # sudah diwakili tombol "Coba lagi boss"
 			_btn(r1, "Lanjut checkpoint (W%d)" % Progress.checkpoint_wave(), _continue, Color("5eb8ff"))
-		_btn(r1, "Ulangi dari awal", _ask_restart)
+		# Mundur hanya ke checkpoint sebelum boss terdekat (mis. kalah di boss W10 -> W6), bukan Wave 1.
+		# Wave 1 hanya ditawarkan bila tidak ada checkpoint sebelumnya (belum ada checkpoint / boss pertama).
+		var back_w := Progress.base_checkpoint_wave() if Progress.has_base_checkpoint() else 0
+		var top_w := maxi(Progress.checkpoint_wave(), Progress.boss_checkpoint_wave())
+		if back_w > 0 and back_w < top_w:
+			var bb := _btn(r1, "Ulang dari checkpoint (W%d)" % back_w, _ask_back)
+			bb.name = "BackCheckpoint"
+		elif not Progress.has_checkpoint() or died_in_boss:
+			_btn(r1, "Ulangi dari Wave 1", _ask_restart)
 		_btn(_main, "Menu utama", _menu)
 	_focus_first()
 
@@ -406,8 +414,16 @@ func _continue() -> void:
 	_reload()
 
 func _ask_restart() -> void:
-	UI.confirm(self, "Yakin mulai dari AWAL? Uang, upgrade, perk, dan checkpoint tersimpan akan dihapus dan tidak bisa dilanjutkan lagi.",
+	UI.confirm(self, "Yakin mulai lagi dari Wave 1? Progres sampai Wave %d, uang, upgrade, perk, dan checkpoint tersimpan akan dihapus dan tidak bisa dilanjutkan lagi." % wave_reached,
 		_restart, "Ya, mulai ulang", "Tidak")
+
+func _ask_back() -> void:
+	UI.confirm(self, "Yakin ulang dari checkpoint Wave %d? Progres Wave %d sampai sekarang (termasuk checkpoint boss) akan dihapus." % [Progress.base_checkpoint_wave(), wave_reached],
+		_go_back, "Ya, ulang", "Tidak")
+
+func _go_back() -> void:
+	if Progress.load_base_checkpoint():
+		_reload()
 
 func _restart() -> void:
 	var muts := Progress.mutators.duplicate()

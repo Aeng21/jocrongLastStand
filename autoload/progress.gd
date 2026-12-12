@@ -411,7 +411,37 @@ func save_checkpoint(next_wave: int, player: Node) -> void:
 	d["snapshot"] = snapshot
 	d["boss_losses"] = boss_losses
 	d.erase("boss_ckpt")   # checkpoint biasa baru = checkpoint boss lama tidak berlaku
+	# Checkpoint setelah boss (W6, W11, ...) = titik mundur: tetap tersimpan walau checkpoint
+	# utama maju ke wave boss berikutnya (kalah di boss W10 -> opsi ulang dari W6).
+	if next_wave > 1 and (next_wave - 1) % 5 == 0:
+		var base := _state_dict()
+		base["wave"] = next_wave
+		base["snapshot"] = snapshot
+		d["base_ckpt"] = base
 	_write(d)
+
+## Wave titik mundur (checkpoint setelah boss sebelumnya); 0 jika belum ada.
+func base_checkpoint_wave() -> int:
+	return int(_read().get("base_ckpt", {}).get("wave", 0))
+
+func has_base_checkpoint() -> bool:
+	return is_campaign() and not dev_mode and base_checkpoint_wave() > 0
+
+## Mundur ke checkpoint setelah boss sebelumnya: checkpoint utama & checkpoint boss ikut diganti,
+## jadi "Lanjutkan" dari menu juga mulai dari wave ini.
+func load_base_checkpoint() -> bool:
+	var d := _read()
+	var bc: Dictionary = d.get("base_ckpt", {})
+	if bc.is_empty() or int(bc.get("wave", 0)) <= 0:
+		return false
+	for k in _state_dict():
+		if bc.has(k):
+			d[k] = bc[k]
+	d["next_wave"] = int(bc.wave)
+	d["snapshot"] = bc.get("snapshot", {})
+	d.erase("boss_ckpt")
+	_write(d)
+	return continue_game()
 
 ## Perbarui hanya data perk di checkpoint (setelah pemain memilih kartu).
 func save_perks() -> void:
@@ -426,6 +456,11 @@ func save_perks() -> void:
 	var bc: Dictionary = d.get("boss_ckpt", {})
 	if not bc.is_empty():
 		bc["perks"] = perks
+	var base: Dictionary = d.get("base_ckpt", {})
+	if not base.is_empty() and int(d.get("next_wave", 0)) == int(base.get("wave", -1)):
+		base["perks"] = perks
+		base["perk_offer"] = perk_offer
+		base["perk_pending"] = perk_pending
 	_write(d)
 
 ## Simpan statistik run (waktu, kill, dll.) tanpa mengubah isi checkpoint lain.
@@ -587,13 +622,14 @@ func start_practice(boss_id: String, diff: String) -> void:
 	var n := practice_wave(boss_id)
 	start_wave = n
 	upgrades = practice_upgrades(n)
-	var items := {}
-	for k in GameConfig.ITEMS:
-		items[k] = int(GameConfig.PRACTICE.items)
-	snapshot = {"items": items, "weapons": {}, "fury": 0.0, "full_ammo": true}
+	# Latihan langsung mulai dari boss (tanpa farming wave sebelumnya): semua perlengkapan penuh.
+	snapshot = {"items": {}, "weapons": {}, "full_items": true, "full_ammo": true,
+		"fury": float(GameConfig.FURY.max)}
 	changed.emit()
 
 static func practice_wave(boss_id: String) -> int:
+	if boss_id == String(GameConfig.FINAL_BOSS.id):
+		return int(GameConfig.FINAL_BOSS.wave)
 	var i: int = GameConfig.BOSS_ORDER.find(boss_id)
 	return (maxi(i, 0) + 1) * 5
 
@@ -654,6 +690,9 @@ func apply_snapshot(player: Node) -> void:
 	for k in items:
 		if player.inventory.items.has(k):
 			player.inventory.items[k] = mini(int(items[k]), player.inventory.capacity(k))
+	if bool(snapshot.get("full_items", false)):   # Latihan Boss: heal/frag/flash penuh sesuai kapasitas
+		for k in player.inventory.items:
+			player.inventory.items[k] = player.inventory.capacity(k)
 	player.inventory.changed.emit()
 	var weps: Dictionary = snapshot.get("weapons", {})
 	for id in weps:

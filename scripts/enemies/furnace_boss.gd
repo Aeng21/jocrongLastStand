@@ -1,5 +1,5 @@
 extends "res://scripts/enemies/boss.gd"
-## Boss wave 30 "Furnace": mesin api. Arena jadi medan bahaya.
+## Boss wave 25 "Furnace": mesin api. Arena jadi medan bahaya.
 ## - Jalur api di lantai (tertanda dulu), bola api yang meninggalkan genangan.
 ## - VENT: biasanya damage hanya 35%; saat ventilasi biru terbuka damage x3 (tembak saat itu!).
 ## - Fase 2: dinding api setinggi 75px melintasi arena -> naik ke platform atas atau dash.

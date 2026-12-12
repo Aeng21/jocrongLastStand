@@ -25,6 +25,7 @@ var attack_kind := ""
 var telegraph := 0        # 0 tidak ada, 1 bisa diblok perisai (pink), 2 tidak bisa (merah), 3 bisa diblok tapi berat (biaya x3)
 var stagger_left := 0.0
 var stun_left := 0.0
+var flinch_left := 0.0   # tersentak (boss kena blok sempurna): semua aksi berhenti sesaat
 var dead := false
 var width := 22.0
 var height := 44.0
@@ -92,6 +93,7 @@ const HURT := {
 	"berserker": [4.0, 26.0, 46.0], "duelist": [0.0, 27.0, 48.0], "queen": [-2.0, 110.0, 90.0],
 	"colossus": [2.0, 90.0, 161.0], "furnace": [0.0, 70.0, 111.0], "primewarden": [0.0, 50.0, 92.0],
 	"sovereign": [-14.0, 24.0, 59.0], "architect": [0.0, 50.0, 107.0], "warden": [0.0, 55.0, 86.0],
+	"mulyono": [2.0, 26.0, 54.0],
 }
 const HURT_PAD := Vector2(4.0, 3.0)   # kelonggaran setebal jejak peluru
 var _hurt_area: Area2D
@@ -121,6 +123,8 @@ func _ready() -> void:
 	collision_layer = 0   # peluru mengenai Area hurtbox (layer 3), bukan kotak gerak
 	collision_mask = 17   # dunia (1) + platform (16)
 	add_to_group("enemies")
+	if _enemies_frame == Engine.get_physics_frames():
+		_enemies_cache.append(self)   # musuh baru di tengah tick tetap ikut terhitung, sama seperti sebelumnya
 	var cs := CollisionShape2D.new()
 	var sh := RectangleShape2D.new()
 	sh.size = Vector2(width, height)
@@ -188,6 +192,9 @@ func _physics_process(delta: float) -> void:
 		velocity.x = 0.0
 		if stagger_left <= 0.0 and stun_left <= 0.0:
 			state = "idle"
+	elif flinch_left > 0.0:
+		flinch_left = maxf(flinch_left - delta, 0.0)   # ancang-ancang / jeda / AI berhenti sesaat
+		velocity.x = 0.0
 	elif state == "windup":
 		state_t -= delta
 		velocity.x = 0.0
@@ -250,7 +257,9 @@ func _physics_process(delta: float) -> void:
 ## Jika pemain berada di permukaan lebih tinggi, cari jalan lewat tangga: naik satu tingkat
 ## demi satu tingkat dengan lompatan yang sama tingginya dengan lompatan pemain.
 func _navigate() -> void:
-	var arena := get_tree().get_first_node_in_group("arena")
+	if _arena_ref == null or not is_instance_valid(_arena_ref) or not _arena_ref.is_inside_tree():
+		_arena_ref = get_tree().get_first_node_in_group("arena")
+	var arena := _arena_ref
 	if arena == null:
 		return
 	var surfs: Array = arena.get_surfaces()
@@ -280,9 +289,27 @@ func _navigate() -> void:
 			_air_dir = int(lp.dir)
 			_air_t = 0.7
 
+## Performa: daftar musuh diambil SEKALI per tick fisika lalu dipakai bersama oleh semua musuh
+## (dulu tiap musuh membuat daftar baru tiap tick). Isi & urutannya sama dengan grup "enemies":
+## yang mati/dihapus di tengah tick dilewati, yang baru spawn ditambahkan di _ready.
+static var _enemies_cache: Array = []
+static var _enemies_frame := -1
+var _arena_ref: Node = null
+var _fury_player: Node = null
+
+func _enemies_now() -> Array:
+	var f := Engine.get_physics_frames()
+	if f != _enemies_frame:
+		_enemies_frame = f
+		_enemies_cache = get_tree().get_nodes_in_group("enemies")
+	return _enemies_cache
+
+static func _still_enemy(o) -> bool:
+	return is_instance_valid(o) and o.is_inside_tree() and o.is_in_group("enemies")
+
 func _separate(delta: float) -> void:
-	for o in get_tree().get_nodes_in_group("enemies"):
-		if o == self:
+	for o in _enemies_now():
+		if o == self or not _still_enemy(o):
 			continue
 		var dx: float = global_position.x - o.global_position.x
 		if absf(dx) < 12.0:
@@ -298,16 +325,69 @@ func _dx() -> float:
 ## >1 = windup BERIKUTNYA diperlambat sekali (dipakai boss untuk memperkenalkan serangan baru).
 var windup_scale := 1.0
 
-func _begin_windup(kind: String, t: float, blockable: bool, show := true, heavy := false) -> void:
-	state = "windup"
+## Aksi yang tidak melukai pemain (tidak ikut antrean serangan & tanpa suara ancang-ancang).
+const NON_HARMFUL := ["heal", "portal", "blink", "summon", "spawn", "clones", "scream"]
+var fatal_windup := false   # ancang-ancang serangan berat (oranye) / besar tak bisa diblok (merah)
+static var _windup_sfx_ms := -100000
+
+## Mulai ancang-ancang. blockable=false = tak bisa diblok; heavy = bisa diblok tapi berat.
+## show=false: tidak ditandai (tembakan kecil / aksi non-serangan). locked=true: tempo tetap,
+## tidak dipendekkan agresi wave (combo berirama, mis. Duelist).
+## Kroco harus antre: maks. ATTACK_READ.max_windup_mobs ancang-ancang bersamaan dan maks.
+## max_fatal_mobs serangan fatal, supaya keroyokan tetap terbaca. Ditolak = coba lagi sebentar lagi.
+func _begin_windup(kind: String, t: float, blockable: bool, show := true, heavy := false, locked := false) -> void:
 	var tel := (3 if heavy else 1) if blockable else 2
+	var fatal := show and tel != 1 and not (kind in NON_HARMFUL)
+	var harmful := not (kind in NON_HARMFUL)
+	if not is_boss and harmful and state != "attack" and not _attack_slot_free(fatal):
+		state = "idle"
+		var r: Array = GameConfig.ATTACK_READ.retry
+		cd = maxf(cd, randf_range(float(r[0]), float(r[1])))
+		return
+	state = "windup"
+	fatal_windup = fatal
+	var aggr := 1.0 if locked else (maxf(aggression, float(GameConfig.SCALING.fatal_aggr_min)) if fatal else aggression)
 	# windup minimum: serangan selalu bisa direaksi, berapa pun agresi wave-nya
-	state_t = maxf(t * aggression, Balance.windup_floor(is_boss, tel)) * windup_scale
+	state_t = maxf(t * aggr, Balance.windup_floor(is_boss, tel, fatal)) * windup_scale
 	windup_total = maxf(state_t, 0.05)
 	windup_scale = 1.0
 	attack_kind = kind
 	last_attack = kind
 	telegraph = tel if show else 0
+	if harmful:
+		_windup_sfx(fatal)
+
+## Ada giliran ancang-ancang untuk kroco ini? (boss & aksi non-serangan tidak dibatasi)
+func _attack_slot_free(fatal: bool) -> bool:
+	var cfg_r: Dictionary = GameConfig.ATTACK_READ
+	var n_all := 0
+	var n_fatal := 0
+	for o in _enemies_now():
+		if o == self or not _still_enemy(o) or o.is_boss or o.state != "windup" or (String(o.attack_kind) in NON_HARMFUL):
+			continue
+		n_all += 1
+		if o.fatal_windup:
+			n_fatal += 1
+	if n_all >= int(cfg_r.max_windup_mobs):
+		return false
+	return not (fatal and n_fatal >= int(cfg_r.max_fatal_mobs))
+
+## Suara ancang-ancang: dengung tipis untuk serangan biasa, gemuruh berat untuk serangan fatal.
+## Hanya musuh dekat pemain, dan diberi jeda supaya keroyokan tidak berisik.
+func _windup_sfx(fatal: bool) -> void:
+	if player == null or not is_instance_valid(player):
+		return
+	var cr: Dictionary = GameConfig.ATTACK_READ
+	if global_position.distance_to(player.global_position) > float(cr.sfx_range) and not is_boss:
+		return
+	var now := Time.get_ticks_msec()
+	if not fatal and now - _windup_sfx_ms < int(float(cr.sfx_gap) * 1000.0):
+		return
+	_windup_sfx_ms = now
+	if fatal:
+		Sfx.play("enemy_windup_fatal", -4.0 if is_boss else -7.0)
+	else:
+		Sfx.play("enemy_windup", -12.0 if not is_boss else -8.0, randf_range(0.92, 1.1))
 
 func _melee_hit(reach: float, dmg: float, blockable: bool, heavy := false) -> String:
 	var x0 := global_position.x + facing * width * 0.5
@@ -376,6 +456,7 @@ func stagger(t: float) -> void:
 	if dead:
 		return
 	stagger_left = maxf(stagger_left, t)
+	flinch_left = 0.0
 	telegraph = 0
 	state = "stagger"
 	_cancel_attack()
@@ -384,13 +465,21 @@ func stun(t: float) -> void:
 	if dead:
 		return
 	stun_left = maxf(stun_left, t * float(cfg.get("stun_scale", 1.0)))
+	flinch_left = 0.0
 	telegraph = 0
 	state = "stun"
 	_cancel_attack()
 
-## Dipanggil saat pemain memblok serangan musuh ini dengan "blok sempurna" (default: tanpa efek).
+## Dipanggil saat pemain memblok serangan musuh ini dengan "blok sempurna".
+## Kroco: terhuyung (celah tebas balik). Boss: tanpa efek di sini (boss punya aturannya sendiri).
 func on_perfect_block() -> void:
-	pass
+	if is_boss or dead:
+		return
+	var cr: Dictionary = GameConfig.ATTACK_READ
+	var def := float(cr.parry_stagger_heavy) if poise >= 0.5 else float(cr.parry_stagger)
+	var t := float(cfg.get("parry_stagger", def))
+	if t > 0.0:
+		stagger(t)
 
 func _die() -> void:
 	if is_dummy and dummy_immortal:
@@ -416,7 +505,9 @@ func _die() -> void:
 
 ## Laporkan damage/kill ke bar Mode Murka pemain.
 func _notify_fury(method: String, arg) -> void:
-	var p := get_tree().get_first_node_in_group("player")
+	if _fury_player == null or not is_instance_valid(_fury_player) or not _fury_player.is_inside_tree():
+		_fury_player = get_tree().get_first_node_in_group("player")
+	var p := _fury_player
 	if p and p.get("fury"):
 		p.fury.call(method, arg)
 
@@ -445,7 +536,7 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if dead:
 		return
-	if telegraph > 0:
+	if telegraph > 0 and Settings.attack_cues:   # tanda di atas kepala hanya bila bantuan tanda serangan dinyalakan
 		var c := RED if telegraph == 2 else (PINK_HEAVY if telegraph == 3 else PINK)
 		draw_rect(Rect2(-2, -height - 18, 4, 9), c)
 		draw_rect(Rect2(-2, -height - 7, 4, 4), c)

@@ -16,6 +16,7 @@ var _charge_dir := 1
 var _hit_done := false
 var _invuln := 0.0
 var _immune_pop := 0.0
+var _flinch_cd := 0.0
 
 func _init() -> void:
 	type_id = "warden"
@@ -108,6 +109,11 @@ func _enter_phase(n: int) -> void:
 	_bag.clear()
 	_card = ""
 	_intro = _intro_move(n)
+	# Transisi menggantikan terhuyung/stun. Kalau stagger dibiarkan, enemy_base terus memaksa
+	# state = "stagger" sehingga cabang "transition" di _ai tidak pernah jalan -> _invuln tidak
+	# pernah turun dan boss KEBAL selamanya (sering terjadi: fase pecah tepat saat celah terhuyung).
+	stagger_left = 0.0
+	stun_left = 0.0
 	state = "transition"
 	state_t = 1.2
 	_invuln = 1.2
@@ -133,6 +139,10 @@ func _physics_process(delta: float) -> void:
 		_tick_blasts(delta)
 		_tick_perch(delta)
 	_immune_pop -= delta
+	_flinch_cd = maxf(_flinch_cd - delta, 0.0)
+	# Pengaman: KEBAL hanya boleh bertahan selama state "transition" (yang mengaturnya sendiri).
+	if _invuln > 0.0 and state != "transition":
+		_invuln = maxf(_invuln - delta, 0.0)
 	super._physics_process(delta)
 
 # ---------- anti free-hit ----------
@@ -184,6 +194,26 @@ func _tick_perch(delta: float) -> void:
 				_perch_rect = arena.PLATFORMS[i]
 		Fx.popup(global_position + Vector2(0.0, -height - 18.0), "PLATFORM RETAK!", Color("ff8a5a"))
 		_begin_windup("@perch", 1.0, false)
+
+# ---------- blok sempurna: tersentak ----------
+## Boss kena blok sempurna = tersentak sesaat (tidak memutus serangan, tanpa bonus damage).
+## Tidak berlaku saat seruduk / tukikan / aksi khusus lain (state di luar FLINCH_STATES),
+## karena serangan itu sudah punya celah sendiri (menabrak dinding / mendarat).
+const FLINCH_STATES := ["attack", "recover", "windup", "idle"]
+
+func on_perfect_block() -> void:
+	_parry_flinch()
+
+## Jeda minimum antar-sentakan (anti dikunci terus).
+func _flinch_gap() -> float:
+	return float(GameConfig.ATTACK_READ.boss_flinch_gap)
+
+func _parry_flinch() -> void:
+	if dead or _invuln > 0.0 or _flinch_cd > 0.0 or not (String(state) in FLINCH_STATES):
+		return
+	flinch_left = float(GameConfig.ATTACK_READ.boss_flinch)
+	_flinch_cd = _flinch_gap()
+	_knock_x = -facing * 120.0   # terdorong mundur sedikit
 
 func _special_execute(kind: String) -> float:
 	if kind != "@perch":

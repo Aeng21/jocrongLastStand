@@ -51,8 +51,11 @@ func boss_dmg_mult(n: int) -> float:
 	return d("boss_dmg") * pow(float(_s().cycle_dmg), cycle(n))
 
 ## Waktu windup minimum (detik) supaya serangan selalu bisa direaksi, berapa pun agresinya.
-func windup_floor(is_boss: bool, telegraph: int) -> float:
+## fatal = serangan berat / besar (lihat EnemyBase._begin_windup): ancang-ancang minimum lebih panjang.
+func windup_floor(is_boss: bool, telegraph: int, fatal := false) -> float:
 	var f: Dictionary = _s().windup_floor_boss if is_boss else _s().windup_floor
+	if fatal:
+		return float(f.fatal)
 	return float(f.red) if telegraph == 2 else float(f.block)
 
 # ---------- jumlah musuh ----------

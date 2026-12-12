@@ -20,6 +20,7 @@ var bgm_volume := 1.0
 var sfx_volume := 1.0
 var title_music := "start_game"
 var hit_fx := true   # hit-stop & gerak lambat (F11)
+var attack_cues := false   # bantuan tanda serangan musuh (pink/oranye/merah di atas kepala). Bawaan: mati
 var player_skin := "chicken"   # "chicken" | "zoro" | "leon"
 var bindings := {}   # aksi -> daftar event tersimpan (hanya aksi yang diubah pemain)
 ## Versi skema kontrol. v2: perisai = tahan klik kanan saja, pisau = C / Mouse 4 (dulu kanan = pisau, kiri+kanan = perisai).
@@ -46,6 +47,7 @@ func load_settings() -> void:
 	var tm := String(cf.get_value("audio", "title_music", "start_game"))
 	title_music = tm if tm in TITLE_MUSICS else "start_game"
 	hit_fx = bool(cf.get_value("display", "hit_fx", true))
+	attack_cues = bool(cf.get_value("display", "attack_cues", false))
 	var sk := String(cf.get_value("appearance", "skin", "chicken"))
 	player_skin = sk if sk in SKINS else "chicken"
 
@@ -61,6 +63,7 @@ func save_settings() -> void:
 	cf.set_value("audio", "title_music", title_music)
 	cf.set_value("appearance", "skin", player_skin)
 	cf.set_value("display", "hit_fx", hit_fx)
+	cf.set_value("display", "attack_cues", attack_cues)
 	cf.save(save_path)
 
 func _valid(s: Array) -> bool:
@@ -135,6 +138,10 @@ func toggle_player_skin() -> void:
 
 func set_hit_fx(on: bool) -> void:
 	hit_fx = on
+	save_settings()
+
+func set_attack_cues(on: bool) -> void:
+	attack_cues = on
 	save_settings()
 
 func set_volume(v: float) -> void:

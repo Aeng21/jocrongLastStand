@@ -34,10 +34,12 @@ const FOOT_ROWS := {
 static func _atk_style(tid: String, kind: String) -> String:
 	if kind in ["slam", "quake", "stomp", "rubble", "leap", "@perch"]:
 		return "slam"
-	if kind in ["charge", "lunge", "pounce", "dive"]:
+	if kind in ["charge", "lunge", "pounce", "dive", "dashthrust"]:
 		return "rush"
-	if kind in ["thrust", "c1", "c2", "c3"]:
+	if kind == "thrust":
 		return "thrust"
+	if kind in ["c1", "c2", "c3", "c4", "c5"]:
+		return "melee"   # tebasan combo Duelist: bahu ditarik (beda dari tusukan yang merunduk)
 	if kind in ["whip"]:
 		return "whip"
 	if kind in ["bash"]:
@@ -57,6 +59,25 @@ static func _atk_style(tid: String, kind: String) -> String:
 		return "boom"
 	return "melee"
 
+## Progres pose ancang-ancang 0..1 untuk SEMUA musuh: naik sampai puncak lalu DIAM selama
+## ATTACK_READ.hold detik tepat sebelum memukul (tarik -> tahan -> lepas). Diam di puncak = saatnya
+## angkat perisai / dash; ritmenya sama untuk semua musuh sehingga bisa dipelajari tanpa tanda UI.
+static func windup_progress(e) -> float:
+	var total: float = maxf(float(e.windup_total), 0.05)
+	var left: float = float(e.state_t)
+	var hold: float = minf(float(GameConfig.ATTACK_READ.hold), total * float(GameConfig.ATTACK_READ.hold_cap))
+	return clampf((total - left) / maxf(total - hold, 0.01), 0.0, 1.0)
+
+## True selama fase "tahan" (pose sudah di puncak, pukulan sebentar lagi).
+static func in_windup_hold(e) -> bool:
+	return String(e.state) == "windup" and windup_progress(e) >= 1.0
+
+## Warna kilau ancang-ancang / jejak serangan. Tanpa bantuan tanda: serangan biasa berkilau netral
+## (putih kebiruan); serangan berat tetap berpendar oranye & tak-bisa-diblok merah DI SENJATANYA
+## (bagian dari tubuh musuh, bukan tanda UI) supaya aturannya tetap bisa dipelajari.
+static func _neutral() -> Color:
+	return PINK if Settings.attack_cues else Color("e4ecff")
+
 static func _atk_color(e, tid: String, kind: String) -> Color:
 	if tid in ["queen", "spitter"] and kind in ["spit", "acid", "acid_fan"]:
 		return ACID
@@ -66,8 +87,10 @@ static func _atk_color(e, tid: String, kind: String) -> Color:
 		return Color("45eb7c")
 	if tid in ["summoner", "architect", "phantom"] and kind in ["portal", "summon", "blink", "ring"]:
 		return VOID
-	if tid == "duelist":
-		return CYAN if kind in ["blink", "clones"] else PINK
+	if tid in ["duelist", "mulyono"]:
+		if kind == "dashthrust":
+			return RED   # tusukan kilat: tak bisa diblok
+		return CYAN if kind in ["blink", "clones"] else _neutral()
 	if tid == "hunter":
 		return CYAN
 	if tid == "shield":
@@ -79,7 +102,7 @@ static func _atk_color(e, tid: String, kind: String) -> Color:
 		return AMBER
 	if kind in ["slam", "quake", "stomp", "rubble", "leap", "overcharge", "laser", "lasers", "rain", "bomb", "bombrun", "scream"]:
 		return Color("ff5c38")
-	return PINK
+	return _neutral()
 
 ## Dipanggil tepat saat windup selesai & _execute() mulai berjalan: memunculkan VFX asal serangan yang jelas!
 static func on_attack_execute(e, kind: String) -> void:
@@ -102,7 +125,13 @@ static func on_attack_execute(e, kind: String) -> void:
 				reach = 110.0
 			elif tid == "phantom":
 				reach = 44.0
-			Fx.attack_fx(base + Vector2(float(f) * w * 0.35, -h * 0.54), "slash", f, reach, col, 0.24)
+			var cvx := String(e.combo_variant(kind)) if tid in ["duelist", "mulyono"] else ""
+			if cvx == "low":
+				Fx.attack_fx(base + Vector2(float(f) * w * 0.35, -h * 0.28), "slash", f, reach, col, 0.20)
+			elif cvx == "final":
+				Fx.attack_fx(base + Vector2(float(f) * w * 0.35, -h * 0.6), "slash", f, reach * 1.35, col, 0.30)
+			else:
+				Fx.attack_fx(base + Vector2(float(f) * w * 0.35, -h * 0.54), "slash", f, reach, col, 0.24)
 		"thrust":
 			var r_th := 64.0 if tid == "duelist" else 46.0
 			Fx.attack_fx(base + Vector2(float(f) * 12.0, -h * 0.54), "thrust", f, r_th, col, 0.22)
@@ -202,7 +231,7 @@ static func draw_enemy(e) -> bool:
 	var wave_amp := 0.0
 	var walk_phase: float = float(e._walk_phase)
 	var walk_blend: float = float(e._walk_blend)
-	var active_rush: bool = String(e.state) in ["charge", "lunge", "dive", "pounce", "bombrun"]
+	var active_rush: bool = String(e.state) in ["charge", "lunge", "dive", "pounce", "bombrun", "dashthrust"]
 
 	# 1. Idle / terbang / langkah halus kontinu
 	if e.flying or tid == "architect":
@@ -231,8 +260,10 @@ static func draw_enemy(e) -> bool:
 	var wp := 0.0
 	var st_kind := String(e.attack_kind) if e.state == "windup" else String(e.last_attack)
 	var style := _atk_style(tid, st_kind)
+	# Combo Duelist: "high" (dari atas), "low" (dari bawah), "final" (penutup besar)
+	var cv := String(e.combo_variant(st_kind)) if tid in ["duelist", "mulyono"] else ""
 	if e.state == "windup":
-		wp = clampf(1.0 - float(e.state_t) / maxf(float(e.windup_total), 0.05), 0.0, 1.0)
+		wp = windup_progress(e)
 		var we := wp * wp   # ease-in ketegangan sebelum meledak!
 		match style:
 			"slam":
@@ -247,6 +278,20 @@ static func draw_enemy(e) -> bool:
 					sx = lerpf(1.08, 0.94, c1)
 					lean = -5.5 * c1
 					oy -= 3.5 * c1
+			"melee", "whip", "bash" when cv == "low":
+				# tebasan dari bawah: merunduk rendah, pedang diturunkan
+				lean = -2.5 * we
+				ox = -3.0 * we
+				oy += 3.5 * we
+				sy = 1.0 - 0.15 * we
+				sx = 1.0 + 0.11 * we
+			"melee", "whip", "bash" when cv == "final":
+				# penutup: berdiri tinggi, pedang ditarik sangat jauh
+				lean = -11.5 * we
+				ox = -7.0 * we
+				oy -= 2.5 * we
+				sy = 1.0 + 0.06 * we
+				sx = 1.0 - 0.03 * we
 			"melee", "whip", "bash":
 				# Menarik bahu jauh ke belakang sebelum mengayun ke depan
 				lean = -7.5 * we
@@ -286,6 +331,17 @@ static func draw_enemy(e) -> bool:
 				sx = 1.0 + 0.16 * strike
 				lean = 6.5 * strike
 				ox = 3.5 * strike
+			"melee" when cv == "low":
+				lean = 3.5 * strike
+				ox = 9.0 * strike
+				oy += 2.0 * strike
+				sx = 1.0 + 0.10 * strike
+				sy = 1.0 - 0.10 * strike
+			"melee" when cv == "final":
+				lean = 12.0 * strike
+				ox = 12.0 * strike
+				sx = 1.0 + 0.12 * strike
+				sy = 1.0 - 0.08 * strike
 			"melee", "thrust", "whip", "bash":
 				lean = 9.0 * strike
 				ox = 9.0 * strike
@@ -304,6 +360,16 @@ static func draw_enemy(e) -> bool:
 	if e.state == "stagger" or e.state == "stun":
 		lean = -3.0 + sin(anim * 22.0) * 1.8
 		sy = 0.93
+	elif float(e.flinch_left) > 0.0:
+		# tersentak: badan tersentak ke belakang sesaat
+		lean = -6.0
+		ox -= 2.0
+		sx = 1.04
+		sy = 0.95
+
+	# Fase "tahan": pose terkunci di puncak dengan getar tegang kecil (pukulan sebentar lagi!)
+	if in_windup_hold(e):
+		ox += sin(anim * 75.0) * (0.9 if e.is_boss else 0.6)
 
 	# Hentakan pegas singkat saat terkena peluru pemain
 	var jolt: float = float(e.hit_jolt)
@@ -677,10 +743,13 @@ static func _draw_duelist_rapier(e, anim: float, is_wind: bool, wp: float, strik
 	var arm_len := 13.0
 	if is_wind:
 		var we := wp * wp
-		if kind == "c2":
+		# Tiap jenis serangan punya pose sendiri: tebasan ganjil = pedang diangkat TINGGI,
+		# tebasan genap = pedang RENDAH, tusukan = pedang ditarik LURUS ke belakang.
+		var cn := int(kind.substr(1)) if kind.begins_with("c") else 0
+		if cn > 0 and cn % 2 == 1:
 			arm_ang = lerpf(deg_to_rad(14.0), deg_to_rad(-52.0), we)
 			wep_ang = lerpf(deg_to_rad(-8.0), deg_to_rad(-65.0), we)
-		elif kind == "c3":
+		elif cn > 0:
 			arm_ang = lerpf(deg_to_rad(14.0), deg_to_rad(46.0), we)
 			wep_ang = lerpf(deg_to_rad(-8.0), deg_to_rad(42.0), we)
 		else:
@@ -989,7 +1058,8 @@ static func _draw_world_overlays(e, tid: String, anim: float) -> void:
 			e.draw_colored_polygon(inner, CYAN if active else Color("2a3040"))
 
 	# Telegraph serangan (Pink = bisa diblok perisai; Oranye = blok berat x3; Merah = wajib hindar!)
-	if int(e.telegraph) > 0:
+	# Hanya bila pemain menyalakan "Bantuan tanda serangan" (bawaan: mati, baca gerakan musuh).
+	if int(e.telegraph) > 0 and Settings.attack_cues:
 		var is_pink: bool = int(e.telegraph) != 2
 		var c := AMBER if int(e.telegraph) == 3 else (PINK if is_pink else RED)
 		var pulse := 1.0 + 0.16 * sin(anim * 22.0)
@@ -1037,7 +1107,7 @@ static func _draw_world_overlays(e, tid: String, anim: float) -> void:
 static func draw_boss_marker(e, tid: String, anim: float) -> void:
 	var h: float = float(e.height)
 	var bob := roundf(sin(anim * 4.8) * 2.0)
-	var extra_y := 12.0 if tid == "duelist" else (8.0 if int(e.telegraph) > 0 else 0.0)
+	var extra_y := 12.0 if tid == "duelist" else (8.0 if (int(e.telegraph) > 0 and Settings.attack_cues) else 0.0)
 	var cy := -h - 24.0 - extra_y + bob
 	var pulse := 0.5 + 0.5 * sin(anim * 7.5)
 	var out := Color(0.05, 0.03, 0.07, 0.96)
