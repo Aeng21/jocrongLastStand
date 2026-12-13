@@ -314,7 +314,12 @@ func test_knife_and_wheel() -> void:
 	pg.difficulty = "normal"
 	var cfg: Dictionary = GameConfig.PLAYER
 	check("pisau cukup kuat: >= 60 damage (membunuh kroco awal 1 tebasan)", float(cfg.melee_damage) >= 60.0)
-	# kill dengan pisau = amunisi dijamin jatuh
+	# kill dengan pisau saat SEMUA senjata kosong = amunisi dijamin jatuh
+	var keep_m: Dictionary = player.weapons.mags.duplicate()
+	var keep_r: Dictionary = player.weapons.reserves.duplicate()
+	for id in player.weapons.ids:
+		player.weapons.mags[id] = 0
+		player.weapons.reserves[id] = 0
 	var ammo_before := 0
 	for c in arena.get_children():
 		if c.get("type") == "ammo":
@@ -335,7 +340,9 @@ func test_knife_and_wheel() -> void:
 	for c in arena.get_children():
 		if c.get("type") == "ammo":
 			ammo_after += 1
-	check("kill dengan pisau pasti menjatuhkan amunisi", ammo_after > ammo_before)
+	check("semua senjata kosong: kill pisau pasti menjatuhkan amunisi", ammo_after > ammo_before)
+	player.weapons.mags = keep_m
+	player.weapons.reserves = keep_r
 	# Spasi: roda senjata saat bertarung; saat jeda Spasi = mulai wave (roda mati)
 	var prev_phase: String = waves.phase
 	Input.action_press("weapon_wheel")

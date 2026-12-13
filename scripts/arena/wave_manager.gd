@@ -58,6 +58,8 @@ var _intermission_t := 0.0   # lama jeda berjalan; input mulai-wave diabaikan 1.
 var _boss_max_phase := 3
 var _boss_mult := 1.0
 var _no_ammo_kills := 0      # kill beruntun tanpa drop amunisi (untuk jaminan "pity")
+var _emergency_t := 0.0      # detik sejak SEMUA senjata kosong (peluru darurat di lantai)
+var _emergency_pickup: Node = null
 var _wave_t0 := 0.0          # telemetri: waktu mulai wave
 var _dmg_taken := 0.0        # telemetri: damage yang diterima pemain di wave ini
 var _hooked_player: Node = null
@@ -190,10 +192,63 @@ func _physics_process(delta: float) -> void:
 		"fighting":
 			_spawn_cd -= delta
 			if not queue.is_empty() and _spawn_cd <= 0.0 and alive < Balance.max_alive(wave):
-				_spawn(queue.pop_front())
-				_spawn_cd = float(GameConfig.WAVE.spawn_interval)
+				_spawn_next()
+			_update_emergency_ammo(delta)
 			if queue.is_empty() and alive <= 0:
 				_clear()
+
+## Spawn berikutnya: biasanya satu musuh, kadang segerombol sekaligus (WAVE.group_*).
+## Jumlah total per wave tidak berubah; hanya cara datangnya.
+func _spawn_next() -> void:
+	var W: Dictionary = GameConfig.WAVE
+	var room := Balance.max_alive(wave) - alive
+	var group := 1
+	if wave >= int(W.group_from_wave) and room >= int(W.group_min) and randf() < float(W.group_chance):
+		group = mini(randi_range(int(W.group_min), int(W.group_max)), room)
+	# boss tidak pernah masuk gerombolan
+	var n := 0
+	while n < group and n < queue.size() and not _is_boss_id(queue[n]):
+		n += 1
+	if n <= 1:
+		_spawn(queue.pop_front())
+		_spawn_cd = float(W.spawn_interval)
+		return
+	var side := _spawn_side(false)
+	var pincer := randf() < float(W.group_pincer)
+	for i in n:
+		var sd := side
+		if pincer and i % 2 == 1:
+			sd = arena_width - side
+		var off := floorf(float(i) / (2.0 if pincer else 1.0)) * float(W.group_spread)
+		var x := sd + (off if sd < arena_width * 0.5 else -off)
+		_spawn(queue.pop_front(), Vector2(x, floor_y - 4.0))
+	_spawn_cd = float(W.group_rest)
+
+func _is_boss_id(id: String) -> bool:
+	return BOSSES.has(id) or id == String(GameConfig.FINAL_BOSS.id)
+
+## Peluru darurat: bila SEMUA senjata kosong, sekotak amunisi handgun muncul di lantai tiap
+## WAVE.emergency_ammo_boss (boss fight) / emergency_ammo_wave detik. Hanya satu kotak darurat sekaligus.
+func _update_emergency_ammo(delta: float) -> void:
+	var p := get_tree().get_first_node_in_group("player")
+	if p == null or not p.get("weapons") or not p.weapons.has_method("all_empty") or not p.weapons.all_empty():
+		_emergency_t = 0.0
+		return
+	if is_instance_valid(_emergency_pickup) and not _emergency_pickup.is_queued_for_deletion():
+		return
+	_emergency_t += delta
+	var every := float(GameConfig.WAVE.emergency_ammo_boss if boss_alive else GameConfig.WAVE.emergency_ammo_wave)
+	if _emergency_t < every:
+		return
+	_emergency_t = 0.0
+	var wid := "handgun" if p.weapons.ids.has("handgun") else String(p.weapons.ids[0])
+	# di sisi arena yang jauh dari pemain: harus diambil, tidak jatuh di kaki
+	var px: float = p.global_position.x
+	var x := clampf(arena_width - px + randf_range(-120.0, 120.0), 60.0, arena_width - 60.0)
+	if absf(x - px) < 160.0:
+		x = clampf(px + (240.0 if px < arena_width * 0.5 else -240.0), 60.0, arena_width - 60.0)
+	_emergency_pickup = _drop("ammo", Vector2(x, floor_y), wid)
+	Fx.popup(_emergency_pickup.global_position + Vector2(0.0, -30.0), "AMUNISI DARURAT", Color("ffd36b"))
 
 ## Dipanggil saat pemain menekan L (atau oleh tes).
 func start_next_wave() -> void:
@@ -288,8 +343,8 @@ func _log_wave() -> void:
 	f.store_line("%d,%s,%.1f,%.1f,%.1f,%d" % [wave, Progress.difficulty,
 		Time.get_ticks_msec() / 1000.0 - _wave_t0, _dmg_taken, hp, Progress.money])
 
-func _spawn(id: String) -> void:
-	var is_boss := BOSSES.has(id) or id == String(GameConfig.FINAL_BOSS.id)
+func _spawn(id: String, at := Vector2.INF) -> void:
+	var is_boss := _is_boss_id(id)
 	var e: Node2D = SCRIPTS[id].new()
 	e.aggression = Balance.boss_aggression(wave) if is_boss else aggression(wave)
 	if is_boss:
@@ -307,9 +362,11 @@ func _spawn(id: String) -> void:
 			e.summon_request.connect(_on_summon)
 	host.add_child(e)
 	var flying: bool = e.flying
-	var from_above: bool = flying or (wave >= 2 and not is_boss \
+	var from_above: bool = flying or (wave >= 2 and not is_boss and at == Vector2.INF \
 		and randf() < float(GameConfig.WAVE.drop_in_chance))
-	if from_above:
+	if at != Vector2.INF and not flying:
+		e.global_position = at
+	elif from_above:
 		var pos := _top_pos()
 		e.global_position = pos
 		if not flying:
@@ -325,13 +382,16 @@ func _spawn(id: String) -> void:
 		Sfx.play("roar")
 
 func _spawn_pos(boss: bool) -> Vector2:
+	return Vector2(_spawn_side(boss) + randf_range(-20.0, 20.0), floor_y - 4.0)
+
+## Sisi spawn darat (x): 70% sisi yang jauh dari pemain (boss selalu).
+func _spawn_side(boss: bool) -> float:
 	var px := arena_width * 0.5
 	var p := get_tree().get_first_node_in_group("player")
 	if p:
 		px = p.global_position.x
 	var far_side := 40.0 if px > arena_width * 0.5 else arena_width - 40.0
-	var side := far_side if (boss or randf() < 0.7) else (arena_width - 40.0 if far_side < 100.0 else 40.0)
-	return Vector2(side + randf_range(-20.0, 20.0), floor_y - 4.0)
+	return far_side if (boss or randf() < 0.7) else (arena_width - 40.0 if far_side < 100.0 else 40.0)
 
 ## Titik muncul di atas layar (terjun / terbang masuk).
 func _top_pos() -> Vector2:
@@ -381,26 +441,33 @@ func ammo_drop_chance() -> float:
 				return minf(Balance.ammo_drop_chance(true) + bonus, 0.95)
 	return minf(Balance.ammo_drop_chance(false) + bonus, 0.95)
 
-## Pilih senjata penerima amunisi: yang cadangannya paling tipis lebih sering terpilih
-## (handgun punya jaring pengaman sendiri, jadi tanpa bobot ekstra).
-func _ammo_weapon() -> String:
-	var p := get_tree().get_first_node_in_group("player")
-	if p == null:
+## Pilih senjata penerima amunisi. Bobot = WEAPONS.ammo_weight (peluru umum sering, peluru langka
+## jarang) x kebutuhan (cadangan yang paling tipis lebih sering terpilih).
+## rare_only = hanya senjata ber-"rare" (shotgun/sniper): drop musuh besar & boss.
+func _ammo_weapon(rare_only := false) -> String:
+	var ids: Array = []
+	for id in Settings.slots:
+		if GameConfig.WEAPONS.has(id) and (not rare_only or bool(GameConfig.WEAPONS[id].get("rare", false))):
+			ids.append(id)
+	if ids.is_empty():
 		return _random_weapon()
+	var p := get_tree().get_first_node_in_group("player")
 	var weights: Array[float] = []
 	var total := 0.0
-	for id in Settings.slots:
-		var mx: float = float(Progress.effective(id).max_reserve)
-		var ratio: float = float(p.weapons.reserves.get(id, 0)) / mx
-		var w := 0.3 + (1.0 - ratio)
+	for id in ids:
+		var ratio := 0.0
+		if p:
+			var mx: float = float(Progress.effective(id).max_reserve)
+			ratio = clampf(float(p.weapons.reserves.get(id, 0)) / mx, 0.0, 1.0)
+		var w := (1.0 if rare_only else float(GameConfig.WEAPONS[id].get("ammo_weight", 1.0))) * (0.3 + (1.0 - ratio))
 		weights.append(w)
 		total += w
 	var r := randf() * total
 	for i in weights.size():
 		r -= weights[i]
 		if r <= 0.0:
-			return String(Settings.slots[i])
-	return String(Settings.slots[0])
+			return String(ids[i])
+	return String(ids[0])
 
 func _on_died(e) -> void:
 	alive -= 1
@@ -423,8 +490,8 @@ func _on_died(e) -> void:
 		Fx.boss_death_fx()
 		for t in ["heal", "heal"]:
 			_drop(t, e.global_position + Vector2(randf_range(-50.0, 50.0), 0.0))
-		for i in 3:
-			_drop("ammo", e.global_position + Vector2(randf_range(-50.0, 50.0), 0.0), _ammo_weapon())
+		for i in 3:   # 2 kotak biasa + 1 kotak peluru langka
+			_drop("ammo", e.global_position + Vector2(randf_range(-50.0, 50.0), 0.0), _ammo_weapon(i == 2))
 		_drop_cash(e.global_position, int(cash / 4.0) * 4, 60.0)   # total sama dengan versi 4 tumpukan lama
 		return
 	if e.type_id == "splitter":
@@ -432,19 +499,29 @@ func _on_died(e) -> void:
 			_spawn_extra("crawler", e.global_position + Vector2(side * 14.0, -10.0))
 	_drop_cash(e.global_position, cash)
 	_no_ammo_kills += 1
-	# kill dengan pisau = amunisi dijamin (pisau menghemat peluru)
+	# kill dengan pisau saat SEMUA senjata kosong = amunisi dijamin (pisau = penyelamat terakhir)
 	var pity := int(GameConfig.PERKS.scavenger.pity) if Progress.has_perk("scavenger") else int(GameConfig.WAVE.ammo_pity)
-	if randf() < ammo_drop_chance() or _no_ammo_kills >= pity or bool(e.get_meta("knife_hit", false)):
+	var rescue := bool(e.get_meta("knife_hit", false)) and _player_all_empty()
+	if randf() < ammo_drop_chance() or _no_ammo_kills >= pity or rescue:
 		_no_ammo_kills = 0
 		_drop("ammo", e.global_position, _ammo_weapon())
+	# musuh besar: kadang menjatuhkan peluru langka (shotgun/sniper) di luar drop biasa
+	if float(GameConfig.ENEMIES.get(e.type_id, {}).get("hp", 0.0)) >= float(GameConfig.WAVE.rare_elite_hp) \
+			and randf() < float(GameConfig.WAVE.rare_elite_chance):
+		_drop("ammo", e.global_position + Vector2(randf_range(-24.0, 24.0), 0.0), _ammo_weapon(true))
 	if randf() < Balance.item_drop_chance():
 		var r := randf()
 		_drop("heal" if r < 0.4 else ("frag" if r < 0.7 else "flash"), e.global_position)
 
-## Dipanggil boss saat ganti fase.
+func _player_all_empty() -> bool:
+	var p := get_tree().get_first_node_in_group("player")
+	return p != null and p.get("weapons") != null and p.weapons.has_method("all_empty") and p.weapons.all_empty()
+
+## Dipanggil boss saat ganti fase: 1 kotak biasa + 1 kotak peluru langka.
 func drop_ammo_near(pos: Vector2) -> void:
-	var x := clampf(pos.x + randf_range(-80.0, 80.0), 40.0, arena_width - 40.0)
-	_drop("ammo", Vector2(x, floor_y), _ammo_weapon())
+	for rare in [false, true]:
+		var x := clampf(pos.x + randf_range(-80.0, 80.0), 40.0, arena_width - 40.0)
+		_drop("ammo", Vector2(x, floor_y), _ammo_weapon(rare))
 
 ## Pecahan uang Rupiah yang ada (dalam Rupiah), besar ke kecil.
 const RUPIAH_NOTES := [100000, 50000, 20000, 10000, 5000, 2000, 1000]
@@ -473,12 +550,13 @@ func _drop_cash(pos: Vector2, units: int, spread := 0.0) -> void:
 			off = lerpf(-sp, sp, float(i) / float(n - 1)) + randf_range(-4.0, 4.0)
 		_drop("cash", pos + Vector2(off, 0.0), "", notes[i])
 
-func _drop(type: String, pos: Vector2, weapon := "", value := 0) -> void:
+func _drop(type: String, pos: Vector2, weapon := "", value := 0) -> Node2D:
 	var p: Node2D = PICKUP.new()
 	host.add_child(p)
 	var y := floor_y if pos.y < floor_y - 90.0 else pos.y
 	p.global_position = Vector2(clampf(pos.x, 30.0, arena_width - 30.0), y)
 	p.setup(type, weapon, value)
+	return p
 
 ## Persediaan di jeda antar-wave.
 func _supply() -> void:

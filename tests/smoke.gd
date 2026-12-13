@@ -107,7 +107,7 @@ func test_enemies() -> void:
 	player.weapons.cooldown = 0.0
 	player.weapons._spawn_bullet(Vector2(200, 298), Vector2.RIGHT)
 	await wait(0.8)
-	check("peluru handgun mengenai musuh (hp 50 -> 25)", is_equal_approx(e.health.current, 25.0))
+	check("peluru handgun mengenai musuh (hp 50 - 25 x1,25 kelemahan = 18,75)", is_equal_approx(e.health.current, 50.0 - 25.0 * 1.25))
 	await cleanup()
 
 	# headshot

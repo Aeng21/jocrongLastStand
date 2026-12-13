@@ -14,7 +14,9 @@ var tint := Color.WHITE
 var armor_pierce := 0.0
 var crit_mult := 1.5
 var interrupt := 0.0   # >0: memutus windup pink musuh (detik terhuyung)
-var weapon_id := ""    # senjata penembak (statistik achievement)
+var weapon_id := ""    # senjata penembak (statistik achievement + kelemahan musuh)
+var knock_cap := 0.0   # >0: batas dorongan khusus senjata ini (shotgun), 0 = batas bawaan musuh
+var pierce_boss := true   # false: peluru berhenti saat mengenai boss walau masih bisa tembus
 var _hits := 0
 var _travelled := 0.0
 var _excluded: Array[RID] = []
@@ -46,13 +48,18 @@ func _physics_process(delta: float) -> void:
 		if hit.position == global_position and hit.normal == Vector2.ZERO:
 			hit.normal = -velocity.normalized()
 		var damageable := target.has_method("take_hit")
+		var is_boss_target: bool = damageable and bool(target.get("is_boss"))
 		if damageable:
-			target.take_hit(damage, velocity.normalized(), knockback, hit.position, armor_pierce, crit_mult, interrupt)
+			var dmg := damage
+			if target.has_method("prepare_bullet_hit"):
+				dmg *= target.prepare_bullet_hit(weapon_id, knock_cap)
+			target.take_hit(dmg, velocity.normalized(), knockback, hit.position, armor_pierce, crit_mult, interrupt)
 			_hits += 1
+			Stats.tutorial("shot_hits")
 			if _hits >= 2:
 				Stats.on_bullet_hits(weapon_id, _hits)
 		_spawn_spark(hit.position, hit.normal)
-		if damageable and pierce > 0:
+		if damageable and pierce > 0 and (pierce_boss or not is_boss_target):
 			pierce -= 1
 			_excluded.append(hit.rid)
 		else:

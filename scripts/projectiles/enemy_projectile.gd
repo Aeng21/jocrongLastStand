@@ -6,6 +6,7 @@ var velocity := Vector2.ZERO
 var damage := 10.0
 var blockable := false
 var owner_enemy: Node = null   # penembak (menerima kabar blok sempurna)
+var reflected := false         # dipantulkan blok sempurna: melukai musuh, tidak lagi melukai pemain
 var kind := "orb"
 var life := 3.5
 var travelled := 0.0
@@ -80,6 +81,10 @@ func _physics_process(delta: float) -> void:
 		box = Rect2(global_position.x - size.x * 0.5, global_position.y - size.y, size.x, size.y)
 	else:
 		box = Rect2(global_position - size * 0.5, size)
+	if reflected:
+		_hit_enemies(box)
+		queue_redraw()
+		return
 	var p := get_tree().get_first_node_in_group("player")
 	if p and box.intersects(p.get_hurtbox()):
 		if kind == "bomb":
@@ -93,6 +98,9 @@ func _physics_process(delta: float) -> void:
 			_land(global_position, true)
 			return
 		var res: String = p.receive_attack(damage, self, blockable)
+		if reflected:   # baru dipantulkan oleh blok sempurna: lanjut terbang balik ke penembak
+			queue_redraw()
+			return
 		if res == "hit" or res == "blocked":
 			queue_free()
 			return
@@ -131,10 +139,40 @@ func _explode() -> void:
 			p.receive_attack(damage, self, false)
 	queue_free()
 
-## Blok sempurna pada peluru: kabarkan ke penembaknya (dipakai boss Mirror).
+## Blok sempurna pada peluru. Penembak kroco (Ranged) TIDAK terhuyung: pelurunya dipantulkan balik
+## ke dia. Penembak boss tetap dikabari seperti dulu (Mirror menghitung blok sempurna beruntun).
 func on_perfect_block() -> void:
-	if is_instance_valid(owner_enemy) and owner_enemy.has_method("on_perfect_block"):
+	if reflected or not is_instance_valid(owner_enemy):
+		return
+	if kind == "orb" and not bool(owner_enemy.get("is_boss")):
+		_reflect()
+	elif owner_enemy.has_method("on_perfect_block"):
 		owner_enemy.on_perfect_block()
+
+## Balikkan peluru ke arah penembaknya, lebih cepat dan lebih sakit (GameConfig.ATTACK_READ.parry_reflect_*).
+func _reflect() -> void:
+	var cr: Dictionary = GameConfig.ATTACK_READ
+	reflected = true
+	blockable = false
+	damage *= float(cr.parry_reflect_dmg)
+	var tgt: Vector2 = owner_enemy.global_position + Vector2(0.0, -float(owner_enemy.height) * 0.5)
+	var spd := maxf(velocity.length(), 120.0) * float(cr.parry_reflect_speed)
+	velocity = (tgt - global_position).normalized() * spd
+	life = 3.5
+	travelled = 0.0
+	tint = Color("7fdcff")
+	_trail.clear()
+
+## Peluru pantulan: kena musuh pertama yang dilewati (kroco saja; boss tidak ikut kena).
+func _hit_enemies(box: Rect2) -> void:
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if not is_instance_valid(e) or bool(e.get("dead")) or bool(e.get("is_boss")):
+			continue
+		if box.intersects(e.get_hurtbox()):
+			e.take_hit(damage, velocity.normalized(), 0.0, Vector2.ZERO)
+			Fx.ring(global_position, Color("7fdcff"))
+			queue_free()
+			return
 
 func _draw() -> void:
 	var pulse := sin(_age * 18.0)

@@ -225,6 +225,7 @@ func buy_upgrade(id: String, key: String) -> bool:
 	money -= c
 	if has_node("/root/Stats"):
 		Stats.add("money_spent", c)
+		Stats.tutorial("spend")   # upgrade juga dihitung "beli" di misi tutorial Merchant
 		Stats.on_upgrade(id)
 	changed.emit()
 	return true

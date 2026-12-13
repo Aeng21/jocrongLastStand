@@ -164,6 +164,39 @@ func test_parry_stagger() -> void:
 	await _perfect_vs(h)
 	check("kroco berat terhuyung lebih singkat ~0,5 dtk (%.2f)" % h.stagger_left, h.stagger_left > 0.4 and h.stagger_left <= 0.5)
 	h.queue_free()
+	# penembak jarak jauh: tidak terhuyung, pelurunya memantul balik dan melukai dia
+	var rg = spawn("ranged", 360)
+	await physics_frame
+	rg.cd = 99.0
+	rg.facing = 1
+	rg.shoot(-6.0, Vector2.RIGHT, 200.0, 10.0, true)
+	var pj = null
+	for n in get_nodes_in_group("enemy_projectiles"):
+		pj = n
+	pj.global_position = Vector2(392, 300)
+	pj.velocity = Vector2.ZERO   # diam di depan pemain: blok sempurna dipicu manual di bawah
+	player.global_position = Vector2(400, 320)
+	player.velocity = Vector2.ZERO
+	player.shield_meter = 1000.0
+	player.health._invuln_left = 0.0
+	player._perfect_cd = 0.0
+	player.facing = -1
+	Input.action_press("block")
+	await physics_frame
+	await physics_frame
+	var hp0: float = rg.health.current
+	var rr: String = player.receive_attack(10.0, pj, true)
+	Input.action_release("block")
+	check("  (blok sempurna peluru terjadi: %s)" % rr, rr == "blocked" and player._perfect_landed)
+	check("penembak jarak jauh TIDAK terhuyung oleh blok sempurna", rg.stagger_left == 0.0 and rg.state != "stagger")
+	check("peluru dipantulkan (tidak lagi melukai pemain)", pj.reflected and not pj.blockable and pj.velocity.x < 0.0)
+	var hp_player: float = player.health.current
+	for i in 40:
+		await physics_frame
+	check("peluru pantulan melukai penembaknya (%.1f -> %.1f)" % [hp0, rg.health.current], rg.health.current < hp0)
+	check("damage pantulan = damage asli x pengali (tidak ganda): 30", is_equal_approx(hp0 - rg.health.current, 10.0 * float(root.get_node("GameConfig").ATTACK_READ.parry_reflect_dmg)))
+	check("pemain tidak terluka oleh peluru pantulan", player.health.current >= hp_player)
+	rg.queue_free()
 	var b = spawn("warden", 360)
 	await physics_frame
 	await _perfect_vs(b)

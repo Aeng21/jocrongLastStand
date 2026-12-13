@@ -15,7 +15,7 @@ const KEYS := {
 	"weapon_3": [KEY_3],
 	"weapon_4": [KEY_4],
 	"item_heal": [KEY_Q],
-	"throw_grenade": [KEY_E],       # ketuk = lempar granat langsung ke kursor (dekat pedagang: E = dagang)
+	"throw_grenade": [KEY_E],       # ketuk = lempar granat ke depan kaki, tahan = bidik kursor (dekat pedagang: E = dagang)
 	"grenade_swap": [KEY_F],        # ganti jenis granat (frag <-> flash)
 	"interact": [KEY_E],            # ketuk dekat pedagang = dagang
 	"weapon_wheel": [KEY_SPACE],    # ketuk = senjata sebelumnya, tahan + geser mouse = roda senjata (saat jeda: mulai wave)

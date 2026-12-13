@@ -330,12 +330,26 @@ func test_ammo() -> void:
 	var normal: float = waves.ammo_drop_chance()
 	check("peluang amunisi normal >= 20% per musuh", normal >= 0.2)
 	w.reserves["handgun"] = 2
-	check("peluang naik >= 50% bila cadangan senjata menipis", waves.ammo_drop_chance() >= 0.5)
+	check("peluang naik (>= 40%) bila cadangan senjata menipis", waves.ammo_drop_chance() >= 0.4 and waves.ammo_drop_chance() > normal)
 	var counts := {"handgun": 0, "tmp": 0, "shotgun": 0, "sniper": 0}
 	for i in 400:
 		counts[waves._ammo_weapon()] += 1
 	print("pembagian drop amunisi (handgun kosong): ", counts)
 	check("handgun yang menipis paling sering dapat amunisi", counts["handgun"] > counts["tmp"] and counts["handgun"] > counts["shotgun"] and counts["handgun"] > counts["sniper"])
+	# semua sama-sama kosong: peluru umum (handgun/TMP) jauh lebih sering dari peluru langka (shotgun/sniper)
+	for id in w.ids:
+		w.reserves[id] = 0
+	counts = {"handgun": 0, "tmp": 0, "shotgun": 0, "sniper": 0}
+	for i in 1000:
+		counts[waves._ammo_weapon()] += 1
+	print("pembagian drop amunisi (semua kosong): ", counts)
+	check("peluru umum lebih sering jatuh dari peluru langka", counts["handgun"] > counts["tmp"] and counts["tmp"] > counts["shotgun"] and counts["tmp"] > counts["sniper"])
+	var rare_ok := true
+	for i in 200:
+		var rid: String = waves._ammo_weapon(true)
+		if rid != "shotgun" and rid != "sniper":
+			rare_ok = false
+	check("drop peluru langka hanya shotgun/sniper", rare_ok)
 	for id in w.ids:
 		w.reserves[id] = int(Progress_effective(id).max_reserve)
 	# simulasi 300 musuh mati: berapa banyak pickup amunisi muncul
@@ -367,13 +381,10 @@ func test_handgun_role() -> void:
 	reset_player()
 	var w = player.weapons
 	var hg: Dictionary = Progress_effective("handgun")
-	check("handgun punya interrupt, tidak tembus (hanya sniper)", bool(hg.get("interrupt", false)) and int(hg.pierce) == 0)
-	var pierce_ok := true
+	check("handgun punya interrupt, tidak tembus", bool(hg.get("interrupt", false)) and int(hg.pierce) == 0)
 	var weps: Dictionary = root.get_node("GameConfig").WEAPONS
-	for wid in weps:
-		if wid != "sniper" and int(weps[wid].pierce) > 0:
-			pierce_ok = false
-	check("hanya sniper yang peluru tembus", pierce_ok and int(weps.sniper.pierce) > 0)
+	check("tembus: sniper & shotgun saja (pelet shotgun berhenti di boss)", int(weps.sniper.pierce) > 0 and int(weps.shotgun.pierce) > 0 \
+		and not bool(weps.shotgun.pierce_boss) and int(weps.handgun.pierce) == 0 and int(weps.tmp.pierce) == 0)
 	# interupsi: windup pink diputus; telegraph merah / poise tinggi tidak
 	var e = spawn("basic", 800)
 	e.state = "windup"
@@ -399,19 +410,32 @@ func test_handgun_role() -> void:
 	w.reserves["tmp"] = 0
 	player.collect("ammo", "tmp")
 	var bal = root.get_node("Balance")
-	var want_tmp := int(30.0 * 0.8 * bal.ammo_pickup_mags(bal.current_wave()))
-	check("pickup TMP = 0,8 magasin (x skala wave) = %d peluru" % want_tmp, int(w.reserves["tmp"]) == want_tmp)
+	var want_tmp := int(30.0 * float(weps.tmp.pickup_mags) * bal.ammo_pickup_mags(bal.current_wave()))
+	check("pickup TMP = %d peluru (porsi magasin x skala wave)" % want_tmp, int(w.reserves["tmp"]) == want_tmp)
 	w.reserves["handgun"] = 0
 	player.collect("ammo", "handgun")
-	check("pickup handgun = 12 peluru", int(w.reserves["handgun"]) == 12)
-	# jaring pengaman
+	var want_hg := int(12.0 * float(weps.handgun.pickup_mags) * bal.ammo_pickup_mags(bal.current_wave()))
+	check("pickup handgun = %d peluru (kurang dari 1 magasin)" % want_hg, int(w.reserves["handgun"]) == want_hg and want_hg < 12)
+	w.reserves["shotgun"] = 0
+	player.collect("ammo", "shotgun")
+	check("pickup shotgun (peluru langka) = 3 butir", int(w.reserves["shotgun"]) == 3)
+	w.reserves["sniper"] = 0
+	player.collect("ammo", "sniper")
+	check("pickup sniper (peluru langka) = 2 butir", int(w.reserves["sniper"]) == 2)
+	# tidak ada lagi senjata yang terisi sendiri
+	check("handgun tidak lagi punya isi gratis", not hg.has("regen_delay"))
 	w.mags["handgun"] = 0
 	w.reserves["handgun"] = 0
-	w._regen_t = 0.0
-	w._update_safety_net(5.0)
-	check("handgun kosong belum diisi sebelum jeda", int(w.reserves["handgun"]) == 0)
-	w._update_safety_net(4.0)
-	check("handgun kosong total diisi 1 magasin setelah jeda", int(w.reserves["handgun"]) == int(hg.mag_size))
+	for i in 30:
+		await physics_frame
+	check("handgun kosong tidak terisi sendiri", int(w.reserves["handgun"]) == 0 and int(w.mags["handgun"]) == 0)
+	check("belum semua kosong: all_empty() = false", not w.all_empty())
+	for id in w.ids:
+		w.mags[id] = 0
+		w.reserves[id] = 0
+	check("semua senjata kosong: all_empty() = true", w.all_empty())
+	for id in w.ids:
+		w.reserves[id] = int(Progress_effective(id).max_reserve)
 	# kontrol cepat: 1 = handgun<->TMP, 2 = shotgun<->sniper
 	w.switch_to(w.ids.find("handgun"))
 	w.toggle_pair(["handgun", "tmp"])

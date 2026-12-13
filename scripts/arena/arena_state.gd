@@ -73,8 +73,8 @@ static func capture(arena: Node) -> Dictionary:
 
 	var ep_list: Array = d["enemy_projectiles"]
 	for pr in arena.get_tree().get_nodes_in_group("enemy_projectiles"):
-		if not is_instance_valid(pr) or pr.is_queued_for_deletion():
-			continue
+		if not is_instance_valid(pr) or pr.is_queued_for_deletion() or bool(pr.get("reflected")):
+			continue   # peluru pantulan singkat: tidak disimpan
 		var owner_idx := -1
 		var oe = pr.get("owner_enemy")
 		if oe != null and is_instance_valid(oe) and enemy_index_by_id.has(oe.get_instance_id()):
@@ -207,7 +207,6 @@ static func _capture_player(p: Node) -> Dictionary:
 			"reload_total_time": float(w._reload_total_time),
 			"reload_target": int(w._reload_target),
 			"reload_loaded": int(w._reload_loaded),
-			"regen_t": float(w._regen_t),
 			"quick_window": float(w._quick_window),
 			"quick_cd": float(w._quick_cd),
 		},
@@ -538,7 +537,6 @@ static func _restore_player(p: Node, pd: Dictionary) -> void:
 	w._reload_total_time = float(wd.get("reload_total_time", 0.0))
 	w._reload_target = int(wd.get("reload_target", 0))
 	w._reload_loaded = int(wd.get("reload_loaded", 0))
-	w._regen_t = float(wd.get("regen_t", 0.0))
 	w._quick_window = float(wd.get("quick_window", 0.0))
 	w._quick_cd = float(wd.get("quick_cd", 0.0))
 	w._refresh()

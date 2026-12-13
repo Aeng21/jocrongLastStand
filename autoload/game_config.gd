@@ -23,7 +23,10 @@ const PLAYER := {
 	"hurt_invulnerability": 0.7,  # detik kebal setelah terkena serangan
 	"hit_knock": 200.0,
 	"throw_cooldown": 0.30,          # jeda singkat antar lemparan (cegah granat terlempar beruntun tanpa sengaja)
-	"grenade_max_range": 260.0,      # jarak lempar maksimum (px) ke titik kursor
+	"grenade_max_range": 260.0,      # jarak lempar maksimum (px) ke titik kursor (mode tahan-bidik)
+	"grenade_quick_range": 110.0,    # ketuk E: granat jatuh sejauh ini di depan kaki (arah hadap)
+	"grenade_aim_hold": 0.2,
+	"drop_clear": 10.0,              # S 2x: platform solid lagi setelah kaki turun sejauh ini (tebal platform 8px) -> turun 1 tingkat         # tahan E lebih lama dari ini = mode bidik pakai kursor
 	# Perisai (tahan klik kanan): memblok serangan dari depan yang BUKAN bertanda merah.
 	"shield_max": 150.0,           # dasar; bisa di-upgrade di merchant (SHIELD_UPGRADES)
 	"shield_heavy_cost_mult": 3.0,   # serangan tubuh berat (charge, sweep, cambuk) biaya blok x ini
@@ -44,6 +47,7 @@ const PLAYER := {
 	# Ganti senjata (tombol weapon_wheel, bawaan Spasi): ketuk = senjata sebelumnya, tahan/geser = roda.
 	"wheel_tap_time": 0.2,           # dilepas sebelum ini (detik nyata) & geser < wheel_tap_dist = ketuk
 	"wheel_tap_dist": 10.0,
+	"wheel_drag_radius": 28.0,       # drag roda dibatasi sejauh ini (seperti stik): ganti arah cukup geser sedikit
 	"wheel_slow_scale": 0.35,        # waktu melambat saat roda dipakai (bukan berhenti total)
 	"wheel_slow_max": 1.0,           # detik nyata maksimal melambat, lalu kembali normal walau masih ditahan
 	"wheel_slow_in": 0.08,           # transisi masuk / keluar (detik nyata)
@@ -51,7 +55,7 @@ const PLAYER := {
 	"melee_damage": 60.0,         # pisau (C / Mouse 4, atau klik kiri saat perisai terangkat): bunuh kroco awal 1 tebasan; x3 pada musuh yang terhuyung/stun
 	"melee_boss_mult": 0.6,       # pisau ke boss lebih kecil (risiko dekat sudah besar; DPS-nya tetap di bawah TMP)
 	"melee_stagger_mult": 3.0,
-	"melee_reach": 44.0,
+	"melee_reach": 32.0,          # pisau hanya kena 1 musuh (yang paling dekat di depan); gerombolan = tugas shotgun
 	"melee_cooldown": 0.40,
 }
 
@@ -117,8 +121,8 @@ const FURY := {
 # Item pemain. max_stack = kapasitas per jenis (dikelompokkan otomatis per jenis).
 const ITEMS := {
 	"heal": {"name": "Heal", "max_stack": 3, "heal_pct": 35.0},
-	"frag": {"name": "Frag", "max_stack": 3, "damage": 150.0, "radius": 95.0, "fuse": 1.3},   # x Balance.hp_mult: kroco tetap langsung mati
-	"flash": {"name": "Flash", "max_stack": 3, "radius": 210.0, "stun": 3.0, "fuse": 1.0},
+	"frag": {"name": "Frag", "max_stack": 3, "damage": 150.0, "radius": 95.0, "fuse": 1.05},   # x Balance.hp_mult: kroco tetap langsung mati
+	"flash": {"name": "Flash", "max_stack": 3, "radius": 210.0, "stun": 3.0, "fuse": 0.9},
 }
 const START_ITEMS := {"heal": 1, "frag": 1, "flash": 1}
 const AMMO_PICKUP_MAGS := 1.0   # magasin per pickup amunisi di wave 1 (naik per wave, lihat SCALING.ammo_mags_per_wave)
@@ -250,7 +254,7 @@ const ENEMIES := {
 	"sovereign": {"hp": 4600.0, "speed": 80.0, "damage": 25.0, "width": 24.0, "height": 52.0,
 		"poise": 1.0, "parry_stagger": 2.0, "laser_damage": 28.0, "snipe_damage": 20.0, "cancel_damage": 300.0},
 	"mirror": {"hp": 5200.0, "speed": 100.0, "damage": 10.0, "width": 22.0, "height": 46.0,
-		"poise": 1.0, "parry_stagger": 3.0, "grenade_damage": 22.0},
+		"poise": 1.0, "parry_stagger": 3.0, "grenade_damage": 22.0, "grenade_fuse": 1.3},   # sumbu granat Mirror (terpisah dari frag pemain)
 	"architect": {"hp": 8500.0, "speed": 70.0, "damage": 15.0, "width": 50.0, "height": 100.0,
 		"poise": 1.0, "parry_stagger": 2.0, "bomb_damage": 15.0, "orb_damage": 10.0,
 		"laser_damage": 28.0, "fire_damage": 8.0, "blast_damage": 30.0},
@@ -381,11 +385,30 @@ const BOSS_HINTS := {
 const WAVE := {
 	"spawn_interval": 0.9,
 	"drop_chance": 0.10,          # peluang item lain (heal/frag/flash) per musuh (x kesulitan)
-	"ammo_drop_chance": 0.30,     # peluang amunisi per musuh (+ bonus kesulitan)
-	"ammo_drop_chance_low": 0.55, # bila ada senjata dengan cadangan < 25%
-	"ammo_pity": 4,               # amunisi DIJAMIN jatuh setelah sekian kill beruntun tanpa amunisi
+	"ammo_drop_chance": 0.25,     # peluang amunisi per musuh (+ bonus kesulitan)
+	"ammo_drop_chance_low": 0.45, # bila ada senjata dengan cadangan < 25%
+	"ammo_pity": 5,               # amunisi DIJAMIN jatuh setelah sekian kill beruntun tanpa amunisi
 	"supply_ammo": 2,          # pickup amunisi per jeda antar-wave (+1 tiap 15 wave)
+	# Peluru langka (shotgun/sniper, WEAPONS.*.rare): musuh besar (HP dasar >= rare_elite_hp) berpeluang
+	# menjatuhkannya di luar drop biasa; boss selalu menjatuhkan 1 saat mati dan saat ganti fase.
+	"rare_elite_hp": 90.0,
+	"rare_elite_chance": 0.35,
+	# Peluru darurat: bila SEMUA senjata kosong (magasin + cadangan), sekotak amunisi handgun muncul di
+	# lantai tiap sekian detik (harus diambil sendiri). Boss fight lebih cepat: Queen & Mulyono wajib
+	# senjata api. Di wave biasa, kill pisau saat semua kosong juga pasti menjatuhkan amunisi.
+	"emergency_ammo_boss": 6.0,
+	"emergency_ammo_wave": 12.0,
 	"drop_in_chance": 0.35,   # peluang musuh darat terjun dari atas (mulai wave 2)
+	# Musuh datang campur: kadang satu-satu, kadang bergerombol (jumlah per wave tetap sama).
+	# Gerombolan = group_min..group_max musuh sekaligus dari satu sisi (kadang dari dua sisi / mengapit),
+	# lalu jeda spawn group_rest detik. Batas musuh yang ancang-ancang bersamaan (ATTACK_READ) tetap berlaku.
+	"group_from_wave": 3,
+	"group_chance": 0.30,
+	"group_min": 3,
+	"group_max": 5,
+	"group_pincer": 0.35,
+	"group_spread": 36.0,
+	"group_rest": 2.2,
 }
 
 # Kurva per wave (rumus di autoload/balance.gd; simulasi: python tools/balance_sim.py).
@@ -425,6 +448,10 @@ const ATTACK_READ := {
 	# Nilai "parry_stagger" di ENEMIES (kalau ada) dipakai lebih dulu.
 	"parry_stagger": 1.0,
 	"parry_stagger_heavy": 0.5,
+	# Kroco penembak jarak jauh (Ranged) tidak terhuyung saat blok sempurna: pelurunya MEMANTUL balik
+	# ke dia. dmg = pengali damage peluru asli, speed = pengali kecepatan pantulan.
+	"parry_reflect_dmg": 3.0,
+	"parry_reflect_speed": 1.3,
 	# Blok sempurna ke boss = TERSENTAK: semua gerak & hitungan serangannya berhenti sesaat (tidak memutus
 	# serangan, tanpa bonus damage). Maks. sekali per boss_flinch_gap detik (Duelist: tiap blok sempurna).
 	"boss_flinch": 0.3,
@@ -489,8 +516,8 @@ var WEAPONS := {
 		"crit_mult": 1.6,          # pengali damage headshot
 			"interrupt": true,         # peluru yang kena musuh sedang windup (pink) membatalkan serangannya
 			"interrupt_stagger": 0.35,
-			"regen_delay": 8.0,        # detik tanpa menembak sebelum 1 magasin diisi (bila handgun kosong total)
-			"pickup_mags": 1.0,
+			"pickup_mags": 0.85,       # peluru umum: 10 peluru per kotak di wave 1
+			"ammo_weight": 1.0,        # bobot jenis kotak amunisi yang jatuh (makin besar makin sering)
 	},
 	# Otomatis, damage kecil, boros amunisi, agak liar.
 	"tmp": {
@@ -515,9 +542,10 @@ var WEAPONS := {
 		"bullet_color": Color("ffe9a0"),
 		"armor_pierce": 0.0,
 		"crit_mult": 1.3,
-			"pickup_mags": 0.8,        # TMP: pickup lebih kecil (24 peluru di wave 1)
+			"pickup_mags": 0.67,       # TMP: 20 peluru per kotak di wave 1 (boros)
+			"ammo_weight": 0.7,
 	},
-	# Jarak dekat, 8 pelet menyebar, damage besar, knockback.
+	# Gerombolan jarak dekat: 8 pelet menyebar, tiap pelet tembus 1 kroco, dorongan kuat. Peluru langka.
 	"shotgun": {
 		"name": "Shotgun",
 		"damage": 12.0,            # per pelet
@@ -532,15 +560,19 @@ var WEAPONS := {
 		"bullet_speed": 560.0,
 		"range": 230.0,
 		"ammo_per_shot": 1,
-		"knockback": 40.0,         # per pelet (8 pelet menumpuk), jadi harus kecil
-		"pierce": 0,
+		"knockback": 60.0,         # per pelet (8 pelet menumpuk)
+		"knock_cap": 380.0,        # batas dorongan (senjata lain 220): gerombolan terlempar ±80 px
+		"pierce": 1,               # tiap pelet tembus 1 kroco
+		"pierce_boss": false,      # pelet berhenti di boss (tidak ada efek tambahan ke boss)
 		"flash_time": 0.08,
 		"gun_len": 20.0,
 		"gun_color": Color("6b4a2f"),
 		"bullet_color": Color("ffb35a"),
 		"armor_pierce": 0.3,
 		"crit_mult": 1.2,
-			"pickup_mags": 1.0,
+			"rare": true,              # peluru langka: jarang jatuh, isi sedikit
+			"pickup_rounds": 3,        # isi per kotak (bukan 1 magasin)
+			"ammo_weight": 0.3,
 	},
 	# Damage sangat besar, tembus musuh, lambat, magasin kecil.
 	"sniper": {
@@ -565,7 +597,23 @@ var WEAPONS := {
 		"bullet_color": Color("9ee8ff"),
 		"armor_pierce": 0.85,
 		"crit_mult": 2.5,
-			"pickup_mags": 1.0,
+			"rare": true,
+			"pickup_rounds": 2,
+			"ammo_weight": 0.25,
+	},
+}
+
+# Kelemahan kroco per senjata: senjata yang tepat lebih sakit (hemat peluru), senjata lain tetap bisa
+# membunuh tapi boros. Tanpa tanda di layar; angka damage yang kena kelemahan berwarna hijau.
+# Boss tidak punya kelemahan senjata (mekanik uniknya masing-masing tetap jadi jawabannya).
+const WEAKNESS := {
+	"mult": {"handgun": 1.25, "tmp": 1.5, "shotgun": 1.5, "sniper": 1.5},
+	"enemies": {
+		"basic": "handgun", "ranged": "handgun", "spitter": "handgun", "medic": "handgun",
+		"summoner": "handgun", "bloater": "handgun", "decoy": "handgun",
+		"crawler": "shotgun", "splitter": "shotgun", "berserker": "shotgun", "phantom": "shotgun",
+		"armored": "sniper", "heavy": "sniper", "shield": "sniper",
+		"fast": "tmp", "flyer": "tmp", "hunter": "tmp",
 	},
 }
 
@@ -594,8 +642,8 @@ const PERKS := {
 		"desc": "Blok sempurna mengisi 1 peluru ke magasin senjata aktif (TMP: 5)."},
 	"riposte": {"name": "Pantulan", "min_wave": 5, "value": 40.0,
 		"desc": "Blok sempurna terhadap proyektil memantulkannya ke penembak."},
-	"vampire_knife": {"name": "Pisau Vampir", "min_wave": 5, "value": 2.0, "value_stagger": 4.0,
-		"desc": "Tebasan pisau yang kena memulihkan 2% HP (4% bila musuh terhuyung)."},
+	"vampire_knife": {"name": "Pisau Vampir", "min_wave": 5, "value": 3.0, "value_stagger": 6.0,
+		"desc": "Tebasan pisau yang kena memulihkan 3% HP (6% bila musuh terhuyung)."},
 	"ember_dash": {"name": "Dash Membara", "min_wave": 5, "value": 6.0, "duration": 1.5, "tick": 0.25,
 		"desc": "Dash meninggalkan jejak api 1,5 detik yang membakar musuh."},
 	"quick_hands": {"name": "Tangan Cepat", "min_wave": 5, "value": 0.40, "window": 1.0, "cooldown": 3.0,
@@ -614,8 +662,8 @@ const PERKS := {
 		"desc": "Blok serangan berat (seruduk, sapuan, cambuk) hanya memakan 2x meter, bukan 3x."},
 	"second_wind": {"name": "Napas Kedua", "min_wave": 15, "value": 1.0, "invuln": 1.5,
 		"desc": "Sekali per wave: serangan yang seharusnya membunuh menyisakan 1% HP + kebal 1,5 detik."},
-	"scavenger": {"name": "Pemulung", "min_wave": 5, "value": 0.08, "pity": 3,
-		"desc": "Peluang drop amunisi +8%, amunisi dijamin setelah 3 kill (bukan 4)."},
+	"scavenger": {"name": "Pemulung", "min_wave": 5, "value": 0.08, "pity": 4,
+		"desc": "Peluang drop amunisi +8%, amunisi dijamin setelah 4 kill (bukan 5)."},
 	"discount": {"name": "Langganan", "min_wave": 5, "value": 0.10,
 		"desc": "Harga merchant -10% (kecuali bazoka)."},
 	"executioner": {"name": "Eksekutor", "min_wave": 10, "value": 0.30,

@@ -47,6 +47,8 @@ var _dropping := false    # sedang terjun dari atas, belum mendarat
 var _flash := 0.0
 var _anim := 0.0
 var _knock_x := 0.0
+var _hit_weak := false     # tembakan berikutnya kena kelemahan senjata (diisi prepare_bullet_hit)
+var _hit_knock_cap := 0.0  # batas dorongan khusus tembakan berikutnya (shotgun), 0 = bawaan
 var _interrupt_cd := 0.0
 var _dead_t := 0.0
 # Data khusus animasi halus (tidak memengaruhi timing / logika gameplay)
@@ -405,8 +407,28 @@ func shoot(offset_y: float, dir: Vector2, speed: float, dmg: float, blockable: b
 	Sfx.play("enemy_shot", -8.0)
 
 # ---------- menerima efek ----------
+## Pengali kelemahan senjata (GameConfig.WEAKNESS) untuk kroco ini; boss tidak punya kelemahan.
+func weapon_weak_mult(weapon_id: String) -> float:
+	if is_boss or weapon_id == "":
+		return 1.0
+	if String(GameConfig.WEAKNESS.enemies.get(type_id, "")) != weapon_id:
+		return 1.0
+	return float(GameConfig.WEAKNESS.mult.get(weapon_id, 1.0))
+
+## Dipanggil peluru tepat sebelum take_hit: menyiapkan info tembakan (warna angka kelemahan,
+## batas dorongan shotgun) dan mengembalikan pengali damage kelemahan.
+func prepare_bullet_hit(weapon_id: String, knock_cap: float) -> float:
+	var m := weapon_weak_mult(weapon_id)
+	_hit_weak = m > 1.0
+	_hit_knock_cap = knock_cap
+	return m
+
 func take_hit(damage: float, dir: Vector2, knockback := 0.0, hit_pos := Vector2.ZERO,
 		armor_pierce := 0.0, crit_mult := 1.5, interrupt_t := 0.0) -> void:
+	var weak_hit := _hit_weak
+	var knock_cap := _hit_knock_cap if _hit_knock_cap > 0.0 else 220.0
+	_hit_weak = false
+	_hit_knock_cap = 0.0
 	if dead:
 		return
 	# Interupsi (handgun): peluru memutus windup pink milik musuh non-poise; ada cooldown per musuh.
@@ -430,10 +452,11 @@ func take_hit(damage: float, dir: Vector2, knockback := 0.0, hit_pos := Vector2.
 	if m < 0.5 and not crit:
 		Fx.popup(pos, "BLOCK", Color("9aa3ad"))
 	else:
-		Fx.popup(pos, str(int(round(dmg))), Color("ffb24a") if crit else Color.WHITE)
+		Fx.popup(pos, str(int(round(dmg))), Color("ffb24a") if crit else (Color("7fe08a") if weak_hit else Color.WHITE))
 	_flash = 0.07
 	hit_jolt = 1.0
-	_knock_x = clampf(_knock_x + dir.x * knockback * (1.0 - poise), -220.0, 220.0)
+	var knock_lim := maxf(knock_cap, absf(_knock_x))   # tembakan kecil tidak memotong dorongan shotgun yang sedang berjalan
+	_knock_x = clampf(_knock_x + dir.x * knockback * (1.0 - poise), -knock_lim, knock_lim)
 	Sfx.play("hit", -6.0)
 	dmg = _clamp_damage(dmg)
 	if is_dummy and dummy_immortal:

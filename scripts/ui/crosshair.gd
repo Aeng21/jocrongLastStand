@@ -8,14 +8,33 @@ func _ready() -> void:
 	_font = ThemeDB.fallback_font
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
+	_lift_to_top.call_deferred()
+
+## Pindah ke lapisan kanvas sendiri paling atas, supaya kursor selalu tergambar DI ATAS
+## kartu tutorial, toast, dll. (sebelumnya ikut lapisan HUD dan tertutup kartu tutorial).
+func _lift_to_top() -> void:
+	var parent := get_parent()
+	if parent == null or parent.name == "CrosshairLayer":
+		return
+	var cl := CanvasLayer.new()
+	cl.name = "CrosshairLayer"
+	cl.layer = 100
+	cl.process_mode = Node.PROCESS_MODE_ALWAYS
+	parent.add_child(cl)
+	reparent(cl)
 
 func _exit_tree() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _process(_delta: float) -> void:
 	var menu_open := get_tree().paused
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if menu_open else Input.MOUSE_MODE_HIDDEN
 	visible = not menu_open
+	var p := get_tree().get_first_node_in_group("player")
+	if not menu_open and p != null and bool(p.get("weapon_wheel_open")):
+		return   # roda senjata: mouse dikunci pemain, kursor diam di tempat (jangan diubah di sini)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if menu_open else Input.MOUSE_MODE_HIDDEN
+	# tahan E (bidik granat): crosshair dipudarkan supaya hanya cincin granat yang menonjol
+	modulate.a = 0.25 if (not menu_open and p != null and bool(p.get("grenade_aiming"))) else 1.0
 	position = get_viewport().get_mouse_position()
 	queue_redraw()
 

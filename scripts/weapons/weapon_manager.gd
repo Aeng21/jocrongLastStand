@@ -30,7 +30,6 @@ var _reload_loaded := 0       # jumlah peluru yang sudah benar-benar masuk di se
 var _reload_sfx_cd := 0.0     # pembatas jeda SFX tiap butir peluru (agar TMP tidak spam)
 var reload_seq := 0           # naik tiap sesi reload baru dimulai (untuk sinkronisasi visual)
 var flash_left := 0.0
-var _regen_t := 0.0   # jaring pengaman: detik sejak senjata ber-regen_delay kosong total
 var _player: CharacterBody2D
 var _quick_window := 0.0   # perk Tangan Cepat: sisa jendela setelah ganti senjata
 var _quick_cd := 0.0
@@ -139,7 +138,6 @@ func _physics_process(delta: float) -> void:
 		if reload_left <= 0.0:
 			_finish_reload()
 
-	_update_safety_net(delta)
 	_handle_switch_input()
 	if Input.is_action_just_pressed("reload") and not _player.attack_blocked():
 		start_reload()
@@ -151,22 +149,15 @@ func _physics_process(delta: float) -> void:
 	if want and not _player.attack_blocked():   # bertahan/terhuyung/klik kanan: tidak menembak
 		try_fire()
 
-## Senjata dengan "regen_delay" (handgun) yang kosong total (magasin + cadangan) diisi 1 magasin
-## setelah jeda tanpa menembak, supaya pemain tidak pernah macet tanpa senjata.
-func _update_safety_net(delta: float) -> void:
+## True bila SEMUA senjata kosong total (magasin + cadangan). Dipakai aturan peluru darurat
+## (WaveManager): tidak ada senjata yang terisi sendiri; pemain selalu harus mengambil kotak amunisi.
+func all_empty() -> bool:
+	if Progress.has_mutator("sultan_arsenal"):
+		return false
 	for id in ids:
-		var s := Progress.effective(id)
-		if not s.has("regen_delay"):
-			continue
-		if int(mags[id]) > 0 or int(reserves[id]) > 0:
-			_regen_t = 0.0
-			continue
-		_regen_t += delta
-		if _regen_t >= float(s.regen_delay):
-			_regen_t = 0.0
-			reserves[id] = int(s.mag_size)
-			Fx.popup(_player.global_position + Vector2(0.0, -64.0), "+%s darurat" % s.name, Color("ffd36b"))
-			changed.emit()
+		if int(mags.get(id, 0)) > 0 or int(reserves.get(id, 0)) > 0:
+			return false
+	return true
 
 ## Tombol 1 = handgun <-> TMP, tombol 2 = shotgun <-> sniper (tekan lagi untuk bolak-balik;
 ## dari pasangan lain langsung ke senjata pertama pasangan). Tombol 3 = TMP, 4 = sniper langsung.
@@ -254,7 +245,6 @@ func try_fire() -> bool:
 			return false
 	if not no_reload:
 		mags[id] = int(mags[id]) - per
-	_regen_t = 0.0
 	var iv := float(cur.fire_interval)
 	cooldown = iv
 	_weapon_cds[id] = iv
@@ -295,6 +285,8 @@ func _spawn_bullet(origin: Vector2, dir: Vector2) -> void:
 		float(cur.knockback), int(cur.pierce), cur.bullet_color,
 		float(cur.armor_pierce), float(cur.crit_mult),
 		float(cur.get("interrupt_stagger", 0.0)) if bool(cur.get("interrupt", false)) else 0.0)
+	b.knock_cap = float(cur.get("knock_cap", 0.0))
+	b.pierce_boss = bool(cur.get("pierce_boss", true))
 
 func start_reload() -> void:
 	var id := current_id()

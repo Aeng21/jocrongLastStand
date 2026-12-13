@@ -89,6 +89,15 @@ func price(base: float, n: int) -> int:
 func ammo_pickup_mags(n: int) -> float:
 	return 1.0 + float(_s().ammo_mags_per_wave) * (maxi(n, 1) - 1)
 
+## Isi satu kotak amunisi untuk senjata dengan statistik efektif s. Peluru umum = porsi magasin
+## (pickup_mags); peluru langka = sekian butir (pickup_rounds). Keduanya naik pelan per wave.
+func ammo_pickup_amount(s: Dictionary) -> int:
+	var scale := ammo_pickup_mags(current_wave())
+	if s.has("pickup_rounds"):
+		return maxi(1, int(round(float(s.pickup_rounds) * scale)))
+	var mags: float = float(GameConfig.AMMO_PICKUP_MAGS) * scale * float(s.get("pickup_mags", 1.0))
+	return maxi(1, int(float(s.mag_size) * mags))
+
 func ammo_drop_chance(low: bool) -> float:
 	var base: float = float(GameConfig.WAVE.ammo_drop_chance_low if low else GameConfig.WAVE.ammo_drop_chance)
 	return clampf(base + d("ammo_bonus"), 0.05, 0.95)

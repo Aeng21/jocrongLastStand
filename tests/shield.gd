@@ -280,6 +280,7 @@ func test_controls() -> void:
 	Input.action_press("weapon_wheel")
 	await wait(0.08)
 	check("tahan Spasi membuka mode pilih senjata", player.weapon_wheel_open)
+	check("roda terbuka: mouse dikunci, kursor tidak dipindah", player._wheel_captured and player._wheel_home == player.weapon_wheel_press_pos)
 	# drag ke bawah -> shotgun (slots[1])
 	player.apply_weapon_wheel_drag(Vector2(0, 32))
 	check("drag ke bawah langsung ganti ke senjata bawah (shotgun)", w.current_id() == "shotgun")
@@ -300,6 +301,28 @@ func test_controls() -> void:
 	Input.action_release("weapon_wheel")
 	await wait(0.08)
 	check("lepas Spasi langsung menutup tampilan roda senjata", not player.weapon_wheel_open)
+	check("lepas Spasi melepas kunci mouse", not player._wheel_captured)
+	# drag = GERAKAN mouse: kursor mepet kiri layar tetap bisa memilih senjata kiri
+	Input.action_press("weapon_wheel")
+	await wait(0.08)
+	var mv := InputEventMouseMotion.new()
+	mv.relative = Vector2(-40.0, 2.0)
+	player._input(mv)
+	await physics_frame
+	await physics_frame
+	check("gerak mouse ke kiri (walau kursor di pojok) = senjata kiri (sniper)", w.current_id() == "sniper" and player.weapon_wheel_dir == 3)
+	var far := InputEventMouseMotion.new()
+	far.relative = Vector2(-300.0, 0.0)   # sudah jauh ke kiri...
+	player._input(far)
+	var down := InputEventMouseMotion.new()
+	down.relative = Vector2(0.0, 60.0)    # ...lalu geser ke bawah secukupnya
+	player._input(down)
+	await physics_frame
+	await physics_frame
+	check("setelah jauh ke kiri, geser ke bawah langsung pindah ke senjata bawah (shotgun)", w.current_id() == "shotgun" and player.weapon_wheel_dir == 1)
+	Input.action_release("weapon_wheel")
+	await wait(0.08)
+	check("setelah roda ditutup, gerakan tidak lagi dihitung", player._wheel_rel == Vector2.ZERO)
 	# klik kanan ditahan + klik kiri => tidak boleh menembak
 	w.mags[w.current_id()] = 5
 	w.cooldown = 0.0

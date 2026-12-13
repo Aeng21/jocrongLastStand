@@ -9,14 +9,20 @@ var hostile := false   # true = granat musuh (melukai pemain, bukan musuh)
 var vel := Vector2.ZERO
 var fuse := 1.3
 var _spin := 0.0
+var _landed := false   # granat pemain: diam di titik jatuh pertama (tidak memantul / menggelinding)
 
 func setup(k: String, v: Vector2) -> void:
 	kind = k
 	vel = v
-	fuse = float(GameConfig.ITEMS[k].fuse)
+	fuse = float(GameConfig.ENEMIES.mirror.grenade_fuse) if hostile else float(GameConfig.ITEMS[k].fuse)
 
 func _physics_process(delta: float) -> void:
 	fuse -= delta
+	if _landed:
+		queue_redraw()   # kedip sumbu tetap jalan
+		if fuse <= 0.0:
+			_explode()
+		return
 	vel.y += 900.0 * delta
 	var step := vel * delta
 	var q := PhysicsRayQueryParameters2D.create(global_position, global_position + step, 1)
@@ -25,9 +31,13 @@ func _physics_process(delta: float) -> void:
 		global_position += step
 	else:
 		global_position = hit.position + hit.normal * 1.5
-		vel = vel.bounce(hit.normal) * 0.3
-		if hit.normal.y < -0.5:
-			vel.x *= 0.5
+		if not hostile and hit.normal.y < -0.5:   # granat pemain menyentuh lantai: langsung diam
+			_landed = true
+			vel = Vector2.ZERO
+		else:
+			vel = vel.bounce(hit.normal) * 0.3
+			if hit.normal.y < -0.5:
+				vel.x *= 0.5
 	_spin += vel.x * delta * 0.05
 	queue_redraw()
 	if fuse <= 0.0:

@@ -74,6 +74,8 @@ func _initialize() -> void:
 	await test_manual_waves()
 	await test_inputs()
 	await test_grenade_controls()
+	await test_grenade_tap_hold()
+	await test_drop_stepwise()
 	await test_grenade_power()
 	await test_bloater()
 	await test_checkpoint()
@@ -145,13 +147,15 @@ func test_grenade_controls() -> void:
 	await wait(0.1)
 	check("ketuk E melempar 1 granat langsung", player.inventory.count("frag") == 2 and grenades().size() == 1)
 	check("lemparan tidak menembakkan peluru", w.mags[wid] == 8)
-	check("tidak ada mode bidik (serangan tidak tertahan)", not player.attack_blocked())
+	check("setelah ketuk tidak masuk mode bidik (serangan tidak tertahan)", not player.attack_blocked() and not player.grenade_aiming)
 	await cleanup()
 	# menahan E tidak melempar berulang
 	reset_player()
 	Input.action_press("throw_grenade")
 	await wait(0.9)
 	Input.action_release("throw_grenade")
+	await physics_frame
+	await physics_frame
 	check("menahan E hanya melempar 1 granat", player.inventory.count("frag") == 2 and grenades().size() == 1)
 	await cleanup()
 	# jeda singkat: ketukan beruntun cepat hanya 1 granat, setelah jeda bisa lagi
@@ -167,7 +171,7 @@ func test_grenade_controls() -> void:
 	await tap("throw_grenade", 0.03)
 	Input.action_release("throw_grenade")
 	await wait(0.05)
-	check("setelah jeda berlalu bisa melempar lagi", player.inventory.count("frag") == 1 and grenades().size() == 2)
+	check("setelah jeda berlalu bisa melempar lagi", player.inventory.count("frag") == 1 and grenades().size() >= 1)   # granat pertama bisa sudah meledak
 	check("jeda lempar singkat (<= 0,4 detik)", float(player.cfg.throw_cooldown) <= 0.4 and float(player.cfg.throw_cooldown) >= 0.2)
 	await cleanup()
 	# klik kiri tetap menembak
@@ -213,6 +217,110 @@ func test_grenade_controls() -> void:
 	player.grenade_changed.emit()
 	var hud = arena.get_node("HUD")
 	check("HUD baru terhubung ke pemain (digambar kode, tanpa teks instruksi)", hud.view.player == player and hud.get_node_or_null("Root/Help") == null)
+	await cleanup()
+
+func test_grenade_tap_hold() -> void:
+	print("--- granat: ketuk = depan kaki, tahan = bidik kursor, langsung diam ---")
+	await cleanup()
+	reset_player()
+	await wait(0.3)
+	check("jarak lempar cepat 110px (di game_config)", float(player.cfg.grenade_quick_range) == 110.0)
+	var px: float = player.global_position.x
+	var quick: Variant = player.grenade_landing_point(false)
+	check("titik ketuk = 110px di depan kaki (arah hadap)", quick != null and absf(quick.x - (px + player.facing * 110.0)) < 1.0)
+	await tap("throw_grenade", 0.05)
+	var gs := grenades()
+	check("ketuk melempar 1 granat", gs.size() == 1)
+	if gs.size() == 1:
+		var g = gs[0]
+		await wait(0.6)
+		check("granat mendarat dekat penanda ketuk (< 12px)", quick != null and absf(g.global_position.x - quick.x) < 12.0)
+		check("granat pemain langsung diam setelah jatuh", bool(g._landed))
+		var x0: float = g.global_position.x
+		await wait(0.15)
+		check("granat tidak menggelinding", is_instance_valid(g) and absf(g.global_position.x - x0) < 0.5)
+	await cleanup()
+	# tahan E = mode bidik, lepas = lempar ke titik kursor
+	reset_player()
+	await wait(0.4)
+	Input.action_press("throw_grenade")
+	await wait(0.1)
+	check("tahan sebentar (< 0,2 dtk) belum mode bidik", not player.grenade_aiming and grenades().size() == 0)
+	await wait(0.25)
+	check("tahan E > 0,2 dtk = mode bidik, belum melempar", player.grenade_aiming and grenades().size() == 0)
+	check("saat bidik granat senjata tidak menembak", player.attack_blocked())
+	var aimed: Variant = player.grenade_landing_point(true)
+	var arc: PackedVector2Array = player.grenade_arc(true)
+	check("mode bidik punya lintasan lengkung titik-titik (dari tangan ke titik jatuh)", aimed != null and arc.size() >= 8 \
+		and arc[0].distance_to(player.get_muzzle_position()) < 25.0 and arc[arc.size() - 1].distance_to(aimed) < 30.0 \
+		and arc[arc.size() / 2].y < minf(arc[0].y, aimed.y))
+	Input.action_release("throw_grenade")
+	await physics_frame
+	await physics_frame
+	check("lepas E melempar 1 granat & keluar mode bidik", grenades().size() == 1 and not player.grenade_aiming and player.inventory.count("frag") == 2)
+	if grenades().size() == 1 and aimed != null:
+		var g2 = grenades()[0]
+		var land_x := INF
+		for i in 90:
+			await physics_frame
+			if not is_instance_valid(g2):
+				break
+			if bool(g2._landed):
+				land_x = g2.global_position.x
+				break
+		check("granat bidik mendarat di titik kursor (< 12px)", absf(land_x - aimed.x) < 12.0)
+	await cleanup()
+	# perisai diangkat saat menahan E: batal, tidak melempar
+	reset_player()
+	await wait(0.4)
+	Input.action_press("throw_grenade")
+	await wait(0.3)
+	Input.action_press("block")
+	await wait(0.15)
+	Input.action_release("throw_grenade")
+	await wait(0.1)
+	Input.action_release("block")
+	await wait(0.1)
+	check("angkat perisai saat menahan E membatalkan lemparan", grenades().size() == 0 and player.inventory.count("frag") == 3 and not player.grenade_aiming)
+	await cleanup()
+	# granat musuh (Mirror) tetap memantul seperti dulu
+	var hg: Node2D = load("res://scripts/projectiles/grenade.gd").new()
+	hg.hostile = true
+	arena.add_child(hg)
+	hg.global_position = Vector2(500, 250)
+	hg.setup("frag", Vector2(120, 0))
+	hg.fuse = 5.0
+	await wait(0.6)
+	check("granat musuh tetap memantul (tidak diam)", is_instance_valid(hg) and not bool(hg._landed))
+	check("sumbu sedikit dipercepat: frag 1,05 dtk, flash 0,9 dtk (masih >= waktu terbang maks 0,9)", float(GameConfig.ITEMS.frag.fuse) == 1.05 and float(GameConfig.ITEMS.flash.fuse) == 0.9)
+	var mg: Node2D = load("res://scripts/projectiles/grenade.gd").new()
+	mg.hostile = true
+	mg.setup("frag", Vector2.ZERO)
+	check("sumbu granat Mirror tidak berubah (1,3 dtk)", absf(mg.fuse - 1.3) < 0.001)
+	mg.free()
+	await cleanup()
+
+func test_drop_stepwise() -> void:
+	print("--- S 2x: turun bertahap 1 tingkat platform ---")
+	await cleanup()
+	reset_player()
+	# platform atas (252..372, y195) menumpuk di atas platform (156..276, y235) pada x 252..276
+	player.global_position = Vector2(265, 190)
+	await wait(0.4)
+	check("pemain berdiri di platform atas (y 195)", player.is_on_floor() and absf(player.global_position.y - 195.0) < 2.0)
+	Input.action_press("crouch")
+	await physics_frame
+	Input.action_release("crouch")
+	await physics_frame
+	Input.action_press("crouch")
+	await physics_frame
+	Input.action_release("crouch")
+	await wait(0.8)
+	check("S 2x mendarat di platform tepat di bawahnya (y 235), bukan lantai dasar", player.is_on_floor() and absf(player.global_position.y - 235.0) < 2.0)
+	player._start_drop()
+	await wait(0.8)
+	check("turun lagi dari platform terakhir -> sampai lantai dasar (y 320)", absf(player.global_position.y - 320.0) < 2.0)
+	check("platform solid lagi setelah turun", player.collision_mask == 17)
 	await cleanup()
 
 func test_grenade_power() -> void:

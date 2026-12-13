@@ -426,13 +426,206 @@ func test_tutorial() -> void:
 	await physics_frame
 	var tut = arena.get_node_or_null("Tutorial")
 	check("tutorial aktif di arena", tut != null and tut.step == 0)
-	check("tutorial: 13 langkah", tut.steps().size() == 13)
+	check("tutorial: 21 langkah kecil", tut.steps().size() == 21)
 	check("tutorial: wave tidak bisa dimulai", not waves.auto_start_enabled)
 	# pemain tidak bisa mati
 	player.health.current = 5.0
 	player.health._invuln_left = 0.0
 	player.receive_attack(500.0, null, false)
 	check("tutorial: pemain tidak bisa mati", not player.health.dead and player.health.current >= 1.0)
+	# tebas balik (tahan klik kanan, lalu klik kiri) dihitung tutorial; langkah Perisai memintanya
+	var got_ev: Array = []
+	root.get_node("Stats").tutorial_event.connect(func(k): got_ev.append(k))
+	player._melee_cd = 0.0
+	player.dashing = false
+	player.shield_up = true
+	player._shield_counter(true)
+	check("tebas balik klik kanan+kiri memicu kejadian tutorial", "counter_slash" in got_ev)
+	# dash menembus 1 peluru = 1 hitungan "menghindar" (bukan satu per frame)
+	var bullet := Node.new()
+	player.shield_up = false
+	player.dashing = true
+	player._dodged_srcs.clear()
+	got_ev.clear()
+	for i in 6:
+		player.receive_attack(10.0, bullet, false)
+	check("dash menembus 1 peluru dihitung sekali (%d)" % got_ev.count("dodge"), got_ev.count("dodge") == 1)
+	player._dodged_srcs.clear()
+	var bullet2 := Node.new()
+	player.receive_attack(10.0, bullet, false)
+	player.receive_attack(10.0, bullet2, false)
+	check("dua peluru beda dalam satu dash dihitung dua kali", got_ev.count("dodge") == 3)
+	player.dashing = false
+	bullet.free()
+	bullet2.free()
+	var counter_goals := {}
+	for st_def in tut.steps():
+		if st_def.title == "Tebas balik":
+			counter_goals = st_def.goals
+	check("langkah Tebas balik wajib mengenai musuh", counter_goals.has("counter_hits"))
+	var no_mission: Array = []
+	for st_def in tut.steps():
+		if String(st_def.get("mission", "")) == "":
+			no_mission.append(st_def.title)
+	check("semua langkah tutorial punya misi %s" % str(no_mission), no_mission.is_empty())
+	player.shield_up = false
+	# kejadian misi wajib dari pemain
+	got_ev.clear()
+	player._start_drop()
+	check("turun menembus platform dihitung tutorial", "drop" in got_ev)
+	var cur_w: String = player.weapons.current_id()
+	var other_w := ""
+	for wid in player.weapons.ids:
+		if String(wid) != cur_w:
+			other_w = String(wid)
+	player._wheel_start_id = other_w   # roda dibuka saat memegang senjata lain, ditutup dengan senjata sekarang
+	player._wheel_fresh = false
+	player.weapon_wheel_dir = 1
+	player._close_weapon_wheel(true)
+	check("menutup roda dengan senjata baru = 1 pilihan lewat roda", got_ev.count("wheel_pick") == 1)
+	player.weapon_wheel_dir = -1
+	for i in tut.steps().size():
+		if tut.steps()[i].title == "Tebas balik":
+			tut.start_step(i)
+	await physics_frame
+	got_ev.clear()
+	player._melee_cd = 0.0
+	player.dashing = false
+	player.shield_up = true
+	player._shield_counter(true)
+	check("tebas balik yang KENA boneka dihitung (counter_hits)", "counter_hits" in got_ev)
+	player.shield_up = false
+	# kartu: kecil, di pojok kanan, misi hijau + hitungan
+	tut.start_step(2)
+	tut._process(0.016)
+	check("kartu menempel di pojok kanan (bawah kotak uang)", tut._box.position.x + tut._box.size.x <= 640.0 and tut._box.position.x > 320.0)
+	check("kartu kecil (tinggi %.0f < 120)" % tut._box.size.y, tut._box.size.y < 120.0)
+	check("misi tampil dengan hitungan (0/2)", tut._mission.text.begins_with("MISI:") and tut._mission.text.ends_with("(0/2)"))
+	tut._on_event("crouch")
+	check("hitungan misi bertambah (1/2)", tut._mission.text.ends_with("(1/2)"))
+	check("tidak ada lagi fitur klik kartu", not tut.has_method("_input"))
+	# satu gerakan = satu hitungan: 3 blok di saat yang sama (satu serangan kena beberapa frame) = 1
+	for i in tut.steps().size():
+		if tut.steps()[i].title == "Perisai":
+			tut.start_step(i)
+	for n in 3:
+		tut._on_event("blocks")
+	check("satu serangan yang kena perisai beberapa kali = 1 hitungan", int(tut.counts.get("blocks", 0)) == 1)
+	# misi berurutan: reload sebelum ambil amunisi tidak dihitung
+	for i in tut.steps().size():
+		if tut.steps()[i].title == "Amunisi & reload":
+			tut.start_step(i)
+	check("langkah amunisi: handgun dipegang, cadangan kosong (reload baru bisa setelah ambil amunisi)",
+		player.weapons.current_id() == "handgun" and int(player.weapons.reserves["handgun"]) == 0)
+	tut._on_event("reload")
+	check("reload SEBELUM ambil amunisi tidak dihitung", int(tut.counts.get("reload", 0)) == 0)
+	tut._on_event("pickup_ammo")
+	tut._last_event_t.clear()
+	tut._on_event("reload")
+	check("ambil amunisi lalu reload = misi selesai", tut.step == -1)
+	# jongkok & turun: double-tap S di TANAH tidak menyelesaikan misi
+	for i in tut.steps().size():
+		if tut.steps()[i].title == "Jongkok & turun":
+			tut.start_step(i)
+	tut._on_event("crouch")
+	tut._on_event("drop")
+	for f in 10:
+		await physics_frame
+	check("turun di tanah (bukan platform) tidak dihitung", int(tut.counts.get("drop_land", 0)) == 0)
+	tut._drop_from_y = float(arena.FLOOR_Y) - 45.0   # seolah mulai turun dari platform
+	for f in 60:
+		await physics_frame
+		if tut.step != 2:
+			break
+	check("turun dari platform sampai mendarat lebih rendah = misi selesai", tut.step == -1 or tut.steps()[tut.step].title != "Jongkok & turun")
+	await wait(1.1)   # biarkan jeda pindah langkah lewat dulu
+	# dash: Warden hanya memukul tanah (gelombang tanah)
+	var dash_i := -1
+	for i in tut.steps().size():
+		if tut.steps()[i].title == "Dash":
+			dash_i = i
+			tut.start_step(i)
+	var slammer = null
+	for n in tut._spawned:
+		if is_instance_valid(n) and n.get("boss_name") != null:
+			slammer = n
+	check("langkah Dash memunculkan boss Warden", slammer != null)
+	var waves_seen := 0
+	var swipes := 0
+	for f in 600:
+		await physics_frame
+		player.health.current = player.health.max_health
+		if slammer.get("attack_kind") == "swipe":
+			swipes += 1
+		for c in arena.get_children():
+			if c.get("kind") == "wave" and not c.has_meta("seen"):
+				c.set_meta("seen", true)
+				waves_seen += 1
+	check("Warden memukul tanah berkali-kali (%d gelombang)" % waves_seen, waves_seen >= 2)
+	check("Warden di langkah Dash tidak pernah swipe", swipes == 0)
+	tut.start_step(dash_i)
+	# merchant: upgrade senjata juga dihitung "beli"
+	for i in tut.steps().size():
+		if tut.steps()[i].title == "Merchant":
+			tut.start_step(i)
+	tut._on_event("pickup_cash")
+	tut._on_event("shop_opens")
+	PG.money = 10000
+	PG.buy_upgrade(String(player.weapons.current_id()), "damage")
+	check("beli upgrade di toko menyelesaikan misi Merchant", tut.step == -1 or tut.steps()[tut.step].title != "Merchant")
+	# akhir tutorial: tidak keluar otomatis, menunggu tombol
+	await wait(1.1)   # jeda pindah langkah dari tes sebelumnya lewat dulu
+	tut._complete()
+	await wait(3.5)
+	check("tutorial selesai tidak keluar otomatis", is_instance_valid(tut) and tut._wait_exit and tut._mission.visible)
+	check("pesan keluar menyebut tombolnya", tut._mission.text.begins_with("Tekan "))
+	tut._wait_exit = false
+	tut.done = false
+	tut._keys_row.visible = true
+	# perlengkapan habis tidak boleh bikin tutorial macet
+	for i in tut.steps().size():
+		if tut.steps()[i].title == "Granat":
+			tut.start_step(i)
+	player.inventory.items["frag"] = 0
+	player.inventory.items["flash"] = 0
+	player.weapons.reserves["handgun"] = 0
+	await physics_frame
+	await physics_frame
+	check("granat/flash habis di langkah Granat: diisi lagi",
+		player.inventory.count("frag") >= 1 and player.inventory.count("flash") >= 1)
+	check("cadangan amunisi habis di luar langkah Amunisi: diisi lagi", int(player.weapons.reserves["handgun"]) > 0)
+	tut._on_event("frags")
+	player.inventory.items["frag"] = 0
+	await physics_frame
+	await physics_frame
+	check("frag yang misinya sudah selesai tidak diisi lagi", player.inventory.count("frag") == 0)
+	for i in tut.steps().size():
+		if tut.steps()[i].title == "Amunisi & reload":
+			tut.start_step(i)
+	await physics_frame
+	await physics_frame
+	check("langkah Amunisi: cadangan tetap kosong (tidak diisi otomatis)", int(player.weapons.reserves["handgun"]) == 0)
+	# pisau cepat: kill lewat tebas balik tidak menyelesaikan misi tombol pisau
+	for i in tut.steps().size():
+		if tut.steps()[i].title == "Pisau cepat":
+			tut.start_step(i)
+	player.last_melee_from_key = false
+	var fake = Node2D.new()
+	fake.set_meta("knife_hit", true)
+	tut._on_tut_enemy_died(fake)
+	check("kill pisau lewat tebas balik tidak dihitung di misi tombol pisau", int(tut.counts.get("knife_c_kills", 0)) == 0)
+	player.last_melee_from_key = true
+	tut._last_event_t.clear()
+	tut._on_tut_enemy_died(fake)
+	check("kill pisau lewat tombol pisau = misi selesai", tut.step == -1)
+	fake.free()
+	player.weapon_wheel_open = true
+	player.weapon_wheel_origin = tut._box.position + tut._box.size * 0.5
+	for i in 10:
+		tut._process(0.05)
+	check("roda menimpa kartu: kartu TIDAK memudar", is_equal_approx(tut._root.modulate.a, 1.0))
+	check("roda senjata (HUD) digambar di atas kartu tutorial", arena.hud.layer > tut._layer.layer)
+	player.weapon_wheel_open = false
 	# selesaikan semua langkah lewat kejadian
 	var ST2 = root.get_node("Stats")
 	for i in tut.steps().size():
@@ -440,6 +633,7 @@ func test_tutorial() -> void:
 		tut.start_step(i)
 		for g in s.goals:
 			for n in int(s.goals[g]):
+				tut._last_event_t.clear()   # tiap hitungan = gerakan terpisah
 				tut._on_event(g)
 		check("tutorial langkah %d selesai lewat syaratnya (%s)" % [i + 1, s.title], tut.step == -1)
 	var t2 = arena.get_node("Tutorial")
