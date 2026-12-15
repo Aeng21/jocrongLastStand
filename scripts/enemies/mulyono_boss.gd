@@ -15,6 +15,8 @@ extends "res://scripts/enemies/duelist_boss.gd"
 ## Kalah = ketiduran. Semua angka di GameConfig.ENEMIES.mulyono (HP/damage ikut pengali kesulitan).
 
 const PROJ := preload("res://scripts/projectiles/enemy_projectile.gd")
+const SpriteLib := preload("res://scripts/components/sprite_lib.gd")
+const POSE_DIR := "res://assets/visuals/enemies/mulyono/"
 
 var _run_dir := 1
 var _target_y := 0.0
@@ -263,6 +265,7 @@ func _execute(kind: String) -> float:
 			p.pool_dmg = float(cfg.fire_damage)
 			p.pool_color = Color("ff6a2a")
 			p.tint = Color("c98a3a")
+			p.skin = "buntelan"
 			Sfx.play("throw", -6.0, 0.8)
 		"teh":   # duduk ngeteh: lengah (damage x3) - celah utama fase 3
 			state = "tea"
@@ -308,18 +311,19 @@ func _execute(kind: String) -> float:
 				o.global_position = global_position + Vector2(0.0, -30.0)
 				o.setup(Vector2.from_angle(TAU * i / n + a0), 170.0, float(cfg.orb_damage), true, "orb")
 				o.owner_enemy = self
+				o.skin = "akik_hijau" if i % 2 == 0 else "akik_merah"
 			Sfx.play("enemy_shot", -4.0, 0.8)
 		"laser":
 			if hz:
 				var kinds := ["head", "low", "vert"]
 				for i in 2:
-					hz.add_laser(kinds.pick_random(), player.global_position.x, 1.2 + 0.5 * i, float(cfg.laser_damage))
+					hz.add_laser(kinds.pick_random(), player.global_position.x, 1.2 + 0.5 * i, float(cfg.laser_damage), self)
 		"amuk":
 			if hz:
 				for i in 8:
 					var rx := randf_range(80.0, GameConfig.ARENA_W - 80.0) if i % 2 == 0 else player.global_position.x + randf_range(-160.0, 160.0)
-					hz.add_rain(clampf(rx, 40.0, GameConfig.ARENA_W - 40.0), 0.8 + 0.15 * i, float(cfg.rain_damage))
-				hz.add_laser(["head", "low", "vert"].pick_random(), player.global_position.x, 1.8, float(cfg.laser_damage))
+					hz.add_rain(clampf(rx, 40.0, GameConfig.ARENA_W - 40.0), 0.8 + 0.15 * i, float(cfg.rain_damage), "durian")
+				hz.add_laser(["head", "low", "vert"].pick_random(), player.global_position.x, 1.8, float(cfg.laser_damage), self)
 			Sfx.play("roar", -2.0, 0.8)
 			cd = cool + 0.6
 			return 0.8
@@ -351,6 +355,7 @@ func _do_bombrun(delta: float) -> void:
 		b.setup(Vector2.DOWN, 0.0, float(cfg.bomb_damage), false, "bomb")
 		b.velocity = Vector2(_run_dir * 70.0, 30.0)
 		b.tint = Color("7a5a2a")
+		b.skin = "kelapa"
 		Sfx.play("throw", -8.0, 0.6)
 		_bomb_t = 0.26 - 0.03 * (phase - 4)
 	var out := (_run_dir > 0 and global_position.x > GameConfig.ARENA_W - 80.0) or (_run_dir < 0 and global_position.x < 80.0)
@@ -375,140 +380,125 @@ func _do_dive(delta: float) -> void:
 		state = "recover"
 		state_t = 0.5
 
-# ---------- gambar sementara (placeholder; versi final dari aset Antigravity) ----------
-const SKIN := Color("d8a878")
-const WHITE := Color("eef0f2")
-const SARUNG := Color("3a5a8a")
-const SARUNG_D := Color("27406a")
-const CANE := Color("7a5230")
+# ---------- gambar pose pixel-art Mbah Mulyono ----------
 
 ## Geser badan ke bawah saat duduk di karpet sarung (fase udara).
 func _sit_y() -> float:
 	return 11.0 if flying else 0.0
 
-func _draw_sprite() -> void:
+func _pick_pose(air: bool, strike: float) -> String:
 	if dead:
-		_draw_sleep()
-		return
+		return "sleep"
+	if stagger_left > 0.0:
+		return "encok"
+	if state == "tea" or (state == "windup" and attack_kind == "teh"):
+		return "tea"
+	if state == "charge":
+		return "ontel_ride"
+	if state == "windup" and attack_kind == "charge":
+		return "ontel_windup"
+	if state == "dashthrust":
+		return "dash"
+	if state == "dive":
+		return "dive"
+	if state == "windup":
+		match attack_kind:
+			"dashthrust": return "sandal"
+			"thrust": return "windup_thrust"
+			"stomp": return "stomp"
+			"swipe": return "swipe"
+			"lanes", "ball", "meltdown": return "bundle"
+			"laser", "amuk": return "laser"
+			"dive": return "dive"
+			_:
+				var v := combo_variant(attack_kind)
+				if v == "high": return "windup_high"
+				if v == "low": return "windup_low"
+				if v == "final": return "windup_final"
+		return "sit_carpet" if air else "idle"
+	if strike > 0.0 and not air:
+		return "strike"
+	if air:
+		return "sit_carpet"
+	if absf(velocity.x) > 8.0:
+		return "walk1" if int(_anim * 5.0) % 2 == 0 else "walk2"
+	return "idle"
+
+func _pose_offset(pose: String, air: bool, wp: float, strike: float) -> Vector2:
+	var ox := 0.0
+	var oy := sin(_anim * 2.2) * 2.0 if air else 0.0
+	if pose == "encok":
+		ox = sin(_anim * 28.0) * 1.0
+	elif state == "windup":
+		match pose:
+			"windup_high":
+				ox = -3.0 * wp
+				oy -= 2.0 * wp
+			"windup_low":
+				ox = -4.0 * wp
+				oy += 1.0 * wp
+			"windup_final":
+				ox = -6.0 * wp
+				oy -= 3.0 * wp
+			"windup_thrust":
+				ox = -5.0 * wp
+			"sandal":
+				ox = -5.0 * wp
+				oy += 1.0 * wp
+			"swipe":
+				ox = -4.0 * wp
+			"stomp":
+				oy -= 3.0 * wp
+			"ontel_windup":
+				ox = -4.0 * wp
+			"bundle":
+				oy -= 2.0 * wp
+			"dive":
+				ox = -3.0 * wp
+				oy -= 4.0 * wp
+	elif strike > 0.0 and not air:
+		ox = 5.0 * strike
+	return Vector2(roundf(ox), roundf(oy))
+
+func _draw_sprite() -> void:
 	var air := flying or phase >= 4
-	var riding := (state == "charge") or (state == "windup" and attack_kind == "charge")
-	var bob := sin(_anim * 2.2) * 2.0 if air else 0.0
-	var oy := bob + (-10.0 if riding else 0.0)
 	var wp := EnemyVisuals.windup_progress(self) if state == "windup" else 0.0
 	var strike := clampf(attack_fx_t / maxf(attack_fx_total, 0.05), 0.0, 1.0) if attack_fx_t > 0.0 else 0.0
-	var encok := stagger_left > 0.0
-	if riding:
-		_draw_ontel()
-	if air:
-		# karpet sarung kotak-kotak
-		draw_rect(Rect2(-24, -4 + bob, 48, 5), _col(SARUNG))
-		for i in 6:
-			draw_rect(Rect2(-24 + i * 8, -4 + bob, 3, 5), _col(SARUNG_D))
-		draw_rect(Rect2(-26, -3 + bob, 2, 3), _col(WHITE))
-		draw_rect(Rect2(24, -3 + bob, 2, 3), _col(WHITE))
-		# bersila
-		draw_rect(Rect2(-11, -12 + bob, 22, 8), _col(SARUNG))
-		draw_rect(Rect2(-11, -12 + bob, 22, 2), _col(SARUNG_D))
-		oy = bob + _sit_y()
-	else:
-		# sarung + sandal (kaki terangkat saat hentakan)
-		var lift := -8.0 * wp if (state == "windup" and attack_kind == "stomp") else 0.0
-		draw_rect(Rect2(-9, -24 + oy, 18, 22), _col(SARUNG))
-		for i in 3:
-			draw_rect(Rect2(-9, -20 + i * 7 + oy, 18, 2), _col(SARUNG_D))
-		draw_rect(Rect2(-8, -2 + oy, 7, 2), _col(Color("6a4a2a")))
-		draw_rect(Rect2(2, -2 + oy + lift, 7, 2), _col(Color("6a4a2a")))
-	var hunch := 2.0 if not encok else 4.0
-	# kaos putih
-	draw_rect(Rect2(-9 + hunch, -40 + oy, 17, 17), _col(WHITE))
-	# kepala, rambut & kumis putih, kacamata, peci
-	var hx := 1.0 + hunch
-	draw_rect(Rect2(hx - 2, -49 + oy, 11, 10), _col(SKIN))
-	draw_rect(Rect2(hx - 3, -46 + oy, 3, 5), _col(WHITE))
-	draw_rect(Rect2(hx + 4, -41 + oy, 5, 1), _col(WHITE))
-	var lens := Color("202024")
-	if not _outline and state == "windup" and (attack_kind == "laser" or attack_kind == "amuk"):
-		lens = Color(1.0, 0.25 + 0.5 * (1.0 - wp), 0.2)   # kacamata berpendar sebelum sorot
-	draw_rect(Rect2(hx + 3, -46 + oy, 6, 2), _col(lens))
-	draw_rect(Rect2(hx - 2, -53 + oy, 11, 4), _col(Color("f6f6f6")))
-	# lengan + tongkat / benda di tangan
-	var hand := Vector2(10, -27 + oy)
-	var tip := Vector2(14, 0 + oy)
-	var v := combo_variant(attack_kind if state == "windup" else last_attack)
-	if encok:
-		hand = Vector2(-10, -28 + oy)   # memegangi pinggang
-		tip = Vector2(-14, 0 + oy)
-	elif state == "windup":
-		match attack_kind:
-			"thrust", "dashthrust":
-				hand = Vector2(-2 - 4 * wp, -30 + oy)
-				tip = hand + Vector2(22, 0)
-			"swipe":
-				hand = Vector2(2, -34 - 14 * wp + oy)
-				tip = hand + Vector2(-6, -16)
-			"teh", "lanes", "ball", "meltdown":
-				hand = Vector2(10, -34 + oy)
-				tip = hand + Vector2(4, 22)
-			_:
-				if v == "low":
-					hand = Vector2(2 - 4 * wp, -16 + oy)
-					tip = hand + Vector2(-14, 6)
-				elif v == "final":
-					hand = Vector2(0 - 6 * wp, -40 - 14 * wp + oy)
-					tip = hand + Vector2(-10, -20)
-				elif v == "high":
-					hand = Vector2(2 - 3 * wp, -36 - 10 * wp + oy)
-					tip = hand + Vector2(-6, -16)
-	elif strike > 0.0:
-		hand = Vector2(14, -30 + oy)
-		tip = hand + Vector2(22 + 6 * strike, -2)
-	elif state == "dashthrust":
-		hand = Vector2(14, -30 + oy)
-		tip = hand + Vector2(24, 0)
-	draw_line(Vector2(5 + hunch, -36 + oy), hand, _col(WHITE), 3.0)
-	draw_rect(Rect2(hand.x - 2, hand.y - 2, 4, 4), _col(SKIN))
+	var pose := _pick_pose(air, strike)
+	var tex: Texture2D = SpriteLib.get_tex(POSE_DIR + pose + ".png")
+	var off := Vector2.ZERO if dead else _pose_offset(pose, air, wp, strike)
+	var mod := _col(Color.WHITE)
+	if not _outline and _flash > 0.0:
+		mod = Color(2.2, 2.2, 2.2, 1.0)
+	if tex != null:
+		var sz := tex.get_size()
+		draw_texture(tex, Vector2(-sz.x * 0.5 + off.x, -sz.y + off.y), mod)
+	if _outline:
+		return
+	# Efek visual tambahan non-UI yang menyatu dengan pose
+	if dead:
+		var k := fmod(_anim, 1.5) / 1.5
+		draw_rect(Rect2(24.0 + 6.0 * k, -26.0 - 12.0 * k, 3.0, 3.0), Color(0.92, 0.96, 1.0, (1.0 - k) * 0.75))
+		return
 	if state == "tea" or (state == "windup" and attack_kind == "teh"):
-		draw_rect(Rect2(hand.x - 3, hand.y - 6, 6, 6), _col(Color("b8b0a0")))   # gelas teh
-		if not _outline:
-			for i in 2:
-				var sy := hand.y - 10.0 - i * 5.0 - fmod(_anim * 10.0, 5.0)
-				draw_rect(Rect2(hand.x - 1 + i, sy, 2, 3), Color(1, 1, 1, 0.35))
-	elif state == "windup" and attack_kind in ["lanes", "ball", "meltdown"]:
-		draw_rect(Rect2(hand.x - 4, hand.y - 6, 8, 8), _col(Color("8a6a3a")))   # buntelan daun
-		if not _outline:
-			draw_rect(Rect2(hand.x - 3, hand.y - 10, 6, 5), Color(1.0, 0.5, 0.15, 0.6 + 0.3 * wp))
-	elif state == "windup" and attack_kind == "dashthrust":
-		draw_rect(Rect2(hand.x - 3, hand.y - 2, 8, 3), _col(Color("c02828")))   # sandal kilat
-	else:
-		draw_line(hand, tip, _col(CANE), 2.0)
-	if state == "dashthrust" and not _outline:
+		for i in 2:
+			var sy := -44.0 + off.y - i * 4.0 - fmod(_anim * 9.0, 5.0)
+			draw_rect(Rect2(14.0 + off.x + i * 3.0, sy, 2.0, 3.0), Color(1.0, 1.0, 1.0, 0.35))
+	elif state == "windup" and (attack_kind == "laser" or attack_kind == "amuk"):
+		var gx := 6.0 + off.x
+		var gy := -36.0 + off.y
+		var gl := 3.0 + 4.0 * wp
+		draw_circle(Vector2(gx, gy), gl, Color(1.0, 0.22, 0.18, 0.35 + 0.4 * wp))
+		draw_line(Vector2(gx - gl * 1.4, gy), Vector2(gx + gl * 1.6, gy), Color(1.0, 0.75, 0.7, 0.75), 1.0)
+	elif state == "dashthrust":
 		for i in 3:
-			draw_rect(Rect2(-30 - i * 12, -34 + i * 8 + oy, 10, 2), Color(1, 1, 1, 0.4))
-	# titik encok fase 5
-	if phase >= 5 and not _outline:
+			draw_rect(Rect2(-34.0 - i * 11.0, -34.0 + i * 8.0 + off.y, 10.0, 2.0), Color(1.0, 1.0, 1.0, 0.4))
+	# Titik encok fase 5 (terkunci ke pose offset tubuh Mbah Mulyono agar selalu menempel!)
+	if phase >= 5:
 		var r: Rect2 = WEAK_SPOTS[_weak_i]
 		var pulse := 0.5 + 0.5 * sin(_anim * 6.0)
-		var rr := Rect2(r.position + Vector2(0, _sit_y() + bob), r.size)
+		var rr := Rect2(r.position + off, r.size)
 		draw_rect(rr, Color(1.0, 0.3 + 0.4 * pulse, 0.2, 0.55))
 		draw_rect(rr.grow(-4.0), Color(1.0, 0.9, 0.6, 0.8))
-	if state == "transition" and not _outline:
-		draw_rect(Rect2(-26, -58 + oy, 52, 60), Color(1, 0.9, 0.5, 0.2))
-
-func _draw_ontel() -> void:
-	var c := _col(Color("2a2a30"))
-	for wx in [-16.0, 16.0]:
-		draw_arc(Vector2(wx, -8), 8.0, 0.0, TAU, 14, c, 2.0)
-	draw_line(Vector2(-16, -8), Vector2(0, -16), c, 2.0)
-	draw_line(Vector2(0, -16), Vector2(16, -8), c, 2.0)
-	draw_line(Vector2(0, -16), Vector2(12, -24), c, 2.0)
-	draw_rect(Rect2(-4, -18, 8, 3), _col(Color("4a3020")))
-
-## Kalah: ketiduran di lantai.
-func _draw_sleep() -> void:
-	draw_rect(Rect2(-22, -8, 26, 8), _col(SARUNG))
-	draw_rect(Rect2(4, -9, 14, 9), _col(WHITE))
-	draw_rect(Rect2(18, -10, 10, 9), _col(SKIN))
-	draw_rect(Rect2(26, -11, 4, 8), _col(Color("f6f6f6")))
-	if not _outline:
-		var k := fmod(_anim, 1.5) / 1.5
-		draw_rect(Rect2(26 + 6 * k, -24 - 14 * k, 5, 5), Color(1, 1, 1, 1.0 - k))
+	if state == "transition":
+		draw_rect(Rect2(-26.0, -58.0 + off.y, 52.0, 60.0), Color(1.0, 0.9, 0.5, 0.2))

@@ -50,6 +50,10 @@ static func capture(arena: Node) -> Dictionary:
 			"enemy_dmg_mult": float(Balance.enemy_dmg_mult),
 		},
 		"plat_down": Array(arena.plat_down),
+		"area_id": String(arena.area_id),
+		"time_id": String(arena.current_time_id),
+		"weather_id": String(arena.current_weather_id),
+		"weather_left": float(arena.weather_left),
 		"merchant_open": is_instance_valid(arena.merchant) and bool(arena.merchant.is_open),
 		"player": _capture_player(p),
 		"enemies": [],
@@ -478,8 +482,20 @@ static func restore(arena: Node, d: Dictionary) -> bool:
 		pk.setup(String(pkd.get("type", "ammo")), String(pkd.get("weapon", "")), int(pkd.get("value", 0)))
 		pk.life = float(pkd.get("life", float(GameConfig.PICKUP_LIFE.item)))
 
-	# 14. Area & cuaca sesuai wave sekarang
+	# 14. Area, waktu & cuaca sesuai wave sekarang (+ pulihkan plat_down bila map sempat dibangun ulang)
+	var saved_tid := String(d.get("time_id", ""))
+	if saved_tid != "" and GameConfig.TIME_OF_DAY.has(saved_tid):
+		arena.current_time_id = saved_tid
+	var saved_wid := String(d.get("weather_id", ""))
+	if saved_wid != "" and GameConfig.WEATHERS.has(saved_wid):
+		arena.current_weather_id = saved_wid
+		arena.weather_left = maxf(float(d.get("weather_left", 90.0)), 1.0)
 	arena.update_area_time(true)
+	var pdown2: Array = d.get("plat_down", [])
+	for i in mini(pdown2.size(), arena.plat_down.size()):
+		arena.plat_down[i] = float(pdown2[i])
+		arena.plat_shapes[i].disabled = arena.plat_down[i] > 0.0
+	arena._surf_dirty = true
 	return true
 
 static func _restore_player(p: Node, pd: Dictionary) -> void:

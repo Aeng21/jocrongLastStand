@@ -47,12 +47,13 @@ func _physics_process(delta: float) -> void:
 	global_position += step
 	_travelled += step.length()
 	_trail_t += delta
-	if _trail_t >= 0.018:
+	if _trail_t >= 0.012:
 		_trail_t = 0.0
 		var back := -velocity.normalized()
 		_trail.append({
-			"pos": global_position + back * 10.0 + Vector2(randf_range(-1.5, 1.5), randf_range(-1.5, 1.5)),
-			"life": 0.26, "max_life": 0.26, "size": randf_range(7.0, 12.0),
+			"pos": global_position + back * 15.0 + Vector2(randf_range(-1.6, 1.6), randf_range(-1.6, 1.6)),
+			"life": 0.34, "max_life": 0.34, "size": randf_range(8.0, 14.0),
+			"spark": randf() < 0.35,
 		})
 	for i in range(_trail.size() - 1, -1, -1):
 		_trail[i].life = float(_trail[i].life) - delta
@@ -124,31 +125,46 @@ static func kill(e: Node) -> void:
 	e.health.take_damage(e.health.current + 1.0)
 
 func _draw() -> void:
-	# 1. Jejak kepulan asap piksel di belakang roket
+	# 1. Jejak kepulan asap tebal + bara api roket di belakang proyektil
 	var smk := SpriteLib.get_tex(SMOKE_TEX)
 	for pt in _trail:
 		var local_p := to_local(Vector2(pt.pos))
 		var a := clampf(float(pt.life) / maxf(float(pt.max_life), 0.01), 0.0, 1.0)
-		var sz := float(pt.size) * (1.45 - 0.45 * a)
-		var col := Color(1.0, 0.72, 0.32, a * 0.85) if a > 0.65 else Color(0.82, 0.84, 0.90, a * 0.72)
+		var sz := float(pt.size) * (1.55 - 0.55 * a)
+		var col := Color(1.0, 0.68, 0.24, a * 0.88) if a > 0.70 else Color(0.84, 0.86, 0.92, a * 0.76)
 		if smk != null:
 			draw_texture_rect(smk, Rect2(local_p - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), false, col)
 		else:
 			draw_circle(local_p, sz * 0.4, col)
+		if bool(pt.get("spark", false)) and a > 0.35:
+			draw_rect(Rect2(local_p.x - 1.0, local_p.y - 1.0, 2.0, 2.0), Color(1.0, 0.88, 0.36, a))
 
-	# 2. Semburan api roket piksel yang berkedip cepat di belakang sirip ekor
-	var f := fmod(Time.get_ticks_msec() / 28.0, 4.0)
-	draw_rect(Rect2(-19.0 - f, -3.0, 9.0 + f, 6.0), Color(0.95, 0.30, 0.12, 0.90))
-	draw_rect(Rect2(-16.0 - f * 0.6, -2.0, 7.0 + f * 0.6, 4.0), Color(1.0, 0.72, 0.18, 0.95))
-	draw_rect(Rect2(-13.0, -1.0, 4.0, 2.0), Color(1.0, 0.96, 0.72, 1.0))
+	# 2. Semburan api jet roket berlapis yang menderu keluar dari nosel belakang
+	var t_ms := Time.get_ticks_msec() * 0.055
+	var f := sin(t_ms) * 2.5 + cos(t_ms * 1.7) * 1.5
+	var jet_len := 18.0 + f
+	# Pendar panas lembut di belakang nosel
+	draw_circle(Vector2(-18.0, 0.0), 9.0, Color(1.0, 0.46, 0.14, 0.22))
+	# Kerucut api luar merah-oranye
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(-13.0, -3.5), Vector2(-13.0 - jet_len, 0.0), Vector2(-13.0, 3.5)
+	]), Color(0.96, 0.30, 0.10, 0.92))
+	# Kerucut api tengah kuning-jingga
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(-13.0, -2.3), Vector2(-13.0 - jet_len * 0.72, 0.0), Vector2(-13.0, 2.3)
+	]), Color(1.0, 0.76, 0.20, 0.96))
+	# Inti jet putih-kuning sangat panas di mulut nosel
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(-13.0, -1.2), Vector2(-13.0 - jet_len * 0.38, 0.0), Vector2(-13.0, 1.2)
+	]), Color(1.0, 0.98, 0.84, 1.0))
 
-	# 3. Sprite roket militer piksel (22x10)
+	# 3. Sprite hulu ledak roket bazoka RPG piksel (30x12)
 	var rtex := SpriteLib.get_tex(ROCKET_TEX)
 	if rtex != null:
-		draw_texture_rect(rtex, Rect2(-11.0, -5.0, 22.0, 10.0), false, Color.WHITE)
+		draw_texture_rect(rtex, Rect2(-15.0, -6.0, 30.0, 12.0), false, Color.WHITE)
 	else:
-		draw_rect(Rect2(-8, -3, 14, 6), Color("4c6b3a"))
-		draw_rect(Rect2(6, -2, 4, 4), Color("d94c1a"))
+		draw_rect(Rect2(-11, -3, 16, 6), Color("4c6b3a"))
+		draw_rect(Rect2(5, -4, 8, 8), Color("d94c1a"))
 
 ## Efek ledakan besar khusus bazoka (gelombang kejut piksel + bola api + kepulan asap).
 class _BlastFx extends Node2D:

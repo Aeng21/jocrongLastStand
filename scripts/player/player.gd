@@ -82,6 +82,8 @@ var bazooka: Node   # F5, lihat bazooka.gd
 var last_melee_from_key := false   # tebasan pisau terakhir dari tombol pisau (bukan tebas balik); dibaca tutorial
 var _bazooka_input_frame := -1   # frame fisika saat tombol dipakai bazoka (cegah tembak/pisau ganda)
 var _since_hurt_t := 99.0        # detik sejak terakhir kena damage (untuk regen Perisai Dewa)
+var cutscene_walk := 0.0         # != 0: jalan otomatis saat transisi keluar-kanan / masuk-kiri antar wave
+var cutscene_locked := false     # true: kunci kontrol penuh selama tirai transisi antar wave
 
 func _is_pitik() -> bool:
 	return Progress.has_mutator("baby_chick")
@@ -105,6 +107,7 @@ func _dash_cd_val() -> float:
 	return cd
 
 func _ready() -> void:
+	z_index = 2   # di depan Merchant/tiang/properti latar (z=0), sehingga layer belakang bazoka/Murka (z=1) tidak terpotong!
 	cfg = GameConfig.PLAYER
 	_shape = shape_node.shape.duplicate()
 	shape_node.shape = _shape
@@ -174,6 +177,20 @@ func _physics_process(delta: float) -> void:
 			health.heal(float(mc.hp_regen) * delta)
 	if fury.is_activating():   # ganti kostum: diam di tempat, kebal total
 		_halt(delta)
+		return
+	if cutscene_locked or absf(cutscene_walk) > 0.01:   # transisi jalan keluar kanan / masuk kiri antar wave
+		shield_up = false
+		crouching = false
+		_set_height(_stand_h())
+		_cancel_wheel()
+		bazooka.cancel()
+		if absf(cutscene_walk) > 0.01:
+			facing = 1 if cutscene_walk > 0.0 else -1
+			aim_angle = 0.0 if facing > 0 else PI
+		velocity.x = cutscene_walk * float(cfg.move_speed)
+		velocity.y += float(cfg.gravity) * delta
+		move_and_slide()
+		visual.sync_state(self)
 		return
 	if stun_t > 0.0:   # perisai pecah: terhuyung, tidak bisa beraksi
 		bazooka.cancel()
@@ -437,12 +454,14 @@ func attack_blocked() -> bool:
 		or grenade_aiming
 
 # ---------- mode pilih senjata (tahan Spasi + geser mouse) ----------
-## Tombol roda senjata ditahan. Saat jeda antar-wave (di luar tutorial) Spasi = mulai wave,
-## jadi roda mati di jeda; di tutorial wave tidak berjalan sehingga roda senjata selalu aktif.
+## Tombol roda senjata ditahan. Di kampanye (game utama & Mode Develop) lanjut wave lewat jalan ke kanan,
+## sehingga Spasi SELALU aktif untuk roda senjata — baik saat bertarung maupun saat jeda antar-wave!
 func _wheel_held() -> bool:
 	if not Input.is_action_pressed("weapon_wheel"):
 		return false
 	if Progress.mode == "tutorial":
+		return true
+	if Progress.mode == "campaign" and DisplayServer.get_name() != "headless":
 		return true
 	var a := get_tree().get_first_node_in_group("arena")
 	if a and a.get("waves") and a.waves and a.waves.phase == "intermission" and a.waves.auto_start_enabled:

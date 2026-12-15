@@ -1,0 +1,178 @@
+================================================================================
+DAFTAR LENGKAP MAP, RINTANGAN MINI, & BOSS — JOCRONG: LAST STAND
+================================================================================
+
+Catatan Sistem:
+- Setiap 5 wave menggunakan 1 map khusus yang sesuai dengan boss di wave ke-5-nya.
+- Wave 1-10 (2 map awal) BELUM memiliki rintangan mini agar ramah di awal permainan.
+- Rintangan mini aktif hanya saat bertarung (fighting), mulai Wave 11 hingga Boss Final.
+- Waktu berjalan berurutan realistis per wave: Pagi -> Siang -> Sore -> Malam -> Pagi.
+- Cuaca (Cerah, Mendung, Gerimis, Hujan, Badai) acak dengan durasi waktu nyata (~1,2-3 menit)
+  dan bertahan lintas wave sampai durasinya habis.
+
+--------------------------------------------------------------------------------
+1. WAVE 1 - 5  |  MAP: JALAN KOTA (id: kota)
+--------------------------------------------------------------------------------
+- Suasana Map    : Jalanan kota malam dengan gedung bertingkat, lampu jalan, barikade beton,
+                   hidran, dan saluran got basah.
+- Rintangan Mini : TIDAK ADA (map awal wave 1-5).
+- Boss (Wave 5)  : WARDEN (2 fase; 3 fase di siklus kedua)
+- Gambaran Boss  : Penjaga besar bersenjata palu raksasa. Serangannya meliputi tebasan palu,
+                   tembakan orb, seruduk Charge (pancing nabrak dinding agar terhuyung), serta
+                   hentakan Slam & Quake yang meruntuhkan platform bila pemain terlalu lama
+                   diam di atas.
+
+--------------------------------------------------------------------------------
+2. WAVE 6 - 10  |  MAP: ATAP GEDUNG (id: atap)
+--------------------------------------------------------------------------------
+- Suasana Map    : Atap gedung pencakar langit dengan menara antena, unit AC raksasa, pagar
+                   besi, dan helipad.
+- Rintangan Mini : TIDAK ADA (masih tahap awal wave 6-10).
+- Boss (Wave 10) : MATRON (3 fase)
+- Gambaran Boss  : Boss terbang mekanis yang melayang tinggi di udara. Ia menembakkan rentetan
+                   orb, menyapu arena sambil menjatuhkan hujan bom, memanggil drone terbang
+                   (Fase 2+), dan melakukan tukikan cepat — setelah mendarat dari tukikan,
+                   ia terhuyung terbuka sebentar di tanah.
+
+--------------------------------------------------------------------------------
+3. WAVE 11 - 15  |  MAP: SARANG GORONG-GORONG (id: sarang)
+--------------------------------------------------------------------------------
+- Suasana Map    : Saluran gorong-gorong lembap penuh jaringan pipa langit-langit, katup karat,
+                   pipa asam menetes, pilar bata, dan kepompong hijau berpendar.
+- Rintangan Mini : GENANGAN ASAM (acid_drip) — setiap ~6,2 detik meneteskan asam dari atas
+                   di sekitar posisi pemain (tanda peringatan 1,2 dtk) lalu meninggalkan
+                   genangan racun hijau menyala selama 3,5 detik.
+- Boss (Wave 15) : SWARM QUEEN (3 fase)
+- Gambaran Boss  : Ratu monster serangga raksasa berbadan keras (tembakan ke badan cuma masuk
+                   12%). Pemain wajib menembak 3 kantung hijau bercahaya di tubuhnya dengan
+                   senjata api untuk ledakan damage besar. Ia menyerang dengan cambuk ekor,
+                   lontaran asam kipas bergenangan, dan memanggil kawanan crawler.
+
+--------------------------------------------------------------------------------
+4. WAVE 16 - 20  |  MAP: RERUNTUHAN TAMBANG (id: reruntuhan)
+--------------------------------------------------------------------------------
+- Suasana Map    : Gua tambang tua yang mulai runtuh dengan pilar retak, tiang penyangga kayu
+                   berlampu, dan bongkahan batu besar.
+- Rintangan Mini : HUJAN BATU RUNTUHAN (rockfall) — setiap ~5,6 detik menjatuhkan 2 batu
+                   runtuhan dari langit-langit di dekat pemain (peringatan 1,1 dtk).
+- Boss (Wave 20) : COLOSSUS (3 fase)
+- Gambaran Boss  : Golem raksasa berpelat zirah depan super tebal (menahan 75% damage dari
+                   depan) dan menoleh lambat. Cara utamanya dash/lompat ke belakangnya untuk
+                   menembak inti merah di punggung (damage x1,5), atau hindari Slam kepalannya
+                   sampai tangannya tersangkut di lantai. Bisa menghancurkan platform & memicu
+                   hujan batu di Fase 3.
+
+--------------------------------------------------------------------------------
+5. WAVE 21 - 25  |  MAP: PABRIK PELEBURAN (id: pabrik)
+--------------------------------------------------------------------------------
+- Suasana Map    : Pabrik baja panas dengan cerobong uap, kuali logam cair, rantai gantung,
+                   dan percikan api.
+- Rintangan Mini : SEMBURAN API LANTAI (fire_vent) — setiap ~5,4 detik membuka 2 ventilasi
+                   api di lantai (peringatan 1,1 dtk) yang membakar selama 1,5 detik.
+- Boss (Wave 25) : FURNACE (3 fase)
+- Gambaran Boss  : Tungku hidup berkulit baja keras (hanya menerima 35% damage saat tertutup).
+                   Tunggu ventilasi birunya terbuka selama 3 detik (damage masuk x3 untuk
+                   semua serangan!). Semua serangannya bertema api tak bisa diblok: jalur api,
+                   bola api, dinding api tinggi, hingga Meltdown seluruh lantai di Fase 3.
+
+--------------------------------------------------------------------------------
+6. WAVE 26 - 30  |  MAP: KATEDRAL GOTIK (id: katedral)
+--------------------------------------------------------------------------------
+- Suasana Map    : Katedral tua gelap dan megah dengan kaca patri tinggi dan pilar gotik.
+- Rintangan Mini : SAMBARAN PETIR (lightning) — setiap ~5,2 detik menyambar 1 titik petir
+                   vertikal tinggi di sekitar pemain (peringatan 1,2 dtk) disertai kilatan
+                   cahaya atmosfer.
+- Boss (Wave 30) : DUELIST (3 fase)
+- Gambaran Boss  : Pendekar pedang lincah ber-Guard 3 pip yang menahan 90% damage selama
+                   Guard aktif. Pemain wajib melakukan Blok Sempurna (parry) terhadap tusukan
+                   dan combo tebasannya (3-4 tebasan berirama) untuk memecahkan Guard agar ia
+                   terbuka 4 detik (damage x1,5). Di Fase 2+ ia memanggil klon palsu, Blink ke
+                   belakang, dan melancarkan Tusukan Kilat 3x bolak-balik.
+
+--------------------------------------------------------------------------------
+7. WAVE 31 - 35  |  MAP: BENTENG PENJARA ELIT (id: benteng)
+--------------------------------------------------------------------------------
+- Suasana Map    : Benteng penjara berkeamanan tinggi lengkap dengan menara jaga, gerbang besi
+                   kokoh, dan kawat duri.
+- Rintangan Mini : SOROTAN LAMPU PENJARA / ARTILERI (searchlight) — setiap ~4,8 detik
+                   mengunci area di sekitar pemain (peringatan 1,0 dtk) lalu meledak.
+- Boss (Wave 35) : WARDEN PRIME (4 fase)
+- Gambaran Boss  : Versi elit dan jauh lebih ganas dari Warden. Ia memiliki pelat zirah emas
+                   yang menahan 80% damage dan BERPINDAH antara sisi depan & belakang setiap
+                   4-7 detik (sisi terbuka menerima damage x1,3). Dilengkapi tebasan palu,
+                   orb, Charge, Slam, Quake, serta lompatan penghancur (Leap).
+
+--------------------------------------------------------------------------------
+8. WAVE 36 - 40  |  MAP: MENARA OBSERVATORIUM (id: menara)
+--------------------------------------------------------------------------------
+- Suasana Map    : Puncak menara pengawas tinggi dengan antena parabola, tiang radar berkedip
+                   biru, dan panel surya.
+- Rintangan Mini : LASER KEAMANAN (sec_laser) — setiap ~5,0 detik menembakkan 1 garis laser
+                   acak (setinggi kepala -> jongkok, rendah -> lompat, atau vertikal -> geser;
+                   peringatan 1,2 dtk).
+- Boss (Wave 40) : SOVEREIGN (3 fase)
+- Gambaran Boss  : Penembak jitu berteknologi tinggi yang lincah melakukan Blink. Menembakkan
+                   peluru sniper dan garis laser beruntun (hingga 3 laser sekaligus di Fase 3).
+                   Di Fase 3 ia mengisi Overcharge (rentan damage x2,5) — tembak habis-habisan
+                   untuk membatalkannya sebelum laser ganda menyapu arena.
+
+--------------------------------------------------------------------------------
+9. WAVE 41 - 45  |  MAP: LABORATORIUM CERMIN (id: lab)
+--------------------------------------------------------------------------------
+- Suasana Map    : Lab eksperimen futuristik penuh tabung riset ungu, konsol komputer, dan
+                   pilar cermin.
+- Rintangan Mini : PECAHAN KACA CERMIN (mirror_shard) — setiap ~4,6 detik memunculkan 2
+                   proyektil pecahan kaca dari samping mengarah ke pemain (bisa diblok/dash).
+- Boss (Wave 45) : MIRROR (3 fase)
+- Gambaran Boss  : Sosok bayangan peniru yang MENIRU senjata yang sedang dipakai pemain!
+                   Semua tembakannya bisa diblok sempurna — lakukan 3x Blok Sempurna untuk
+                   membuatnya terhuyung 3 detik, atau sering ganti senjata agar ia sempat
+                   terhenti 1 detik untuk menyesuaikan. Fase 2+ melempar granat setiap
+                   serangan ke-4, Fase 3 menembak 1,5x lebih cepat.
+
+--------------------------------------------------------------------------------
+10. WAVE 46 - 50  |  MAP: MARKAS PUSAT (id: markas)
+--------------------------------------------------------------------------------
+- Suasana Map    : Ruang kendali utama musuh dengan dinding baja gelap, monitor taktis
+                   bergaris scan cyan, pilar baja, dan lampu sirene merah berkedip.
+- Rintangan Mini : SENGATAN PANEL DARURAT (panel_shock) — setiap ~4,2 detik memicu 2 ledakan
+                   listrik merah dari panel lantai di dekat pemain (peringatan 1,0 dtk).
+- Boss (Wave 50) : THE ARCHITECT (5 fase)
+- Gambaran Boss  : Otak pengendali inti raksasa berkekuatan 5 fase. Pemain WAJIB menembak
+                   titik lemah bercahaya yang berpindah tiap fase (Kepala -> Inti Dada ->
+                   Orb Kiri -> Bagian Dasar -> Orb Berputar) untuk damage x3 (luar titik lemah
+                   cuma 40%). Memakai gabungan hujan bom, lantai Meltdown, laser, Quake,
+                   menghancurkan platform, dan memanggil Bloater di Fase 4+.
+
+--------------------------------------------------------------------------------
+11. WAVE FINAL (WAVE 51)  |  MAP EKSKLUSIF: PEDESAAN MBAH MULYONO (id: pedesaan)
+--------------------------------------------------------------------------------
+- Suasana Map    : Halaman kampung khas desa dengan rumah teras kayu, pos ronda berkentongan,
+                   pohon kelapa tinggi, pagar bambu, dan jemuran sarung kotak-kotak.
+                   (Eksklusif hanya dipakai di Wave Final & Latihan Boss Mbah Mulyono.)
+- Rintangan Mini : KELAPA JATUH & BARA BAKAR SAMPAH (coconut_drop) — setiap ~4,6 detik
+                   menjatuhkan buah kelapa dari pohon di atas pemain (peringatan 1,1 dtk),
+                   berpeluang 42% disertai bara api sampah menyala di lantai selama 2,2 detik.
+- Boss (FINAL)   : MBAH MULYONO (5 fase, bertarung sendirian tanpa kroco)
+- Gambaran Boss  : Boss final legendaris penuh gaya lokal dengan 5 fase unik:
+                   - Fase 1 (Silat)         : Guard 3 pip; pecahkan lewat Blok Sempurna combo
+                                              tongkatnya agar encok 4 detik. Juga punya
+                                              serangan fatal Sandal Kilat 3x bolak-balik.
+                   - Fase 2 (Sepeda Ontel)  : Sarungnya menahan tembakan dari depan; pancing
+                                              seruduk ontelnya nabrak dinding agar jatuh encok.
+                   - Fase 3 (Bakar Sampah)  : Badan tahan panas (35%) sambil membakar se-RT;
+                                              saat ia duduk NGETEH santai, damage masuk x3!
+                   - Fase 4 (Karpet Sarung) : Mulai terbang melayang di atas karpet sarung,
+                                              menembak batu akik & menukik dengan sandal.
+                   - Fase 5 (Titik Encok)   : Mengamuk habis-habisan (sorot kacamata laser,
+                                              tiruan senjata, amukan terakhir); tembak Titik
+                                              Encok yang bersinar pindah-pindah untuk x3!
+
+--------------------------------------------------------------------------------
+12. MAP KHUSUS TUTORIAL  |  MAP: PASAR MALAM (id: pasar)
+--------------------------------------------------------------------------------
+- Suasana Map    : Pasar malam meriah khas Indonesia dengan deretan tenda warung, gerobak
+                   bakso/sate berasap, spanduk merah-emas, dan untaian lampion bergoyang.
+- Rintangan Mini : TIDAK ADA (khusus mode Tutorial 21 langkah).
+- Boss           : Tidak ada boss penuh (hanya simulasi Warden sebentar di langkah Dash).
+================================================================================

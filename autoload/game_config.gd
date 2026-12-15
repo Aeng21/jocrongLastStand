@@ -851,20 +851,132 @@ const HIT_FX := {
 	"shield_break": 0.08,
 }
 
-# ---------- F10: Area & waktu ----------
-# Tiap area 10 wave (2 boss). Denah sama persis; yang berubah hanya warna/properti (placeholder).
+# ---------- F10: Area per Boss (5 wave/boss) + Pedesaan eksklusif Mbah Mulyono + Pasar Malam (Tutorial) ----------
+const BOSS_AREAS := {
+	"warden": "kota", "matron": "atap", "queen": "sarang", "colossus": "reruntuhan",
+	"furnace": "pabrik", "duelist": "katedral", "primewarden": "benteng",
+	"sovereign": "menara", "mirror": "lab", "architect": "markas", "mulyono": "pedesaan",
+}
 const AREAS := [
-	{"id": "kota", "name": "Jalan Kota", "sky": Color("1a1f33"), "floor": Color("181b26"), "plat": Color("2a3142"), "accent": Color("ffb860")},
-	{"id": "pasar", "name": "Pasar Malam", "sky": Color("2a1830"), "floor": Color("2a1f1a"), "plat": Color("4a3020"), "accent": Color("ff6a4a")},
-	{"id": "pabrik", "name": "Kawasan Pabrik", "sky": Color("2a2420"), "floor": Color("22201c"), "plat": Color("3a3a3a"), "accent": Color("ffa030")},
-	{"id": "atap", "name": "Atap Gedung", "sky": Color("16223a"), "floor": Color("1e2430"), "plat": Color("34404e"), "accent": Color("6ee8ff")},
-	{"id": "markas", "name": "Markas Pusat", "sky": Color("200e14"), "floor": Color("1a1418"), "plat": Color("3a2228"), "accent": Color("ff3a4a")},
+	{"id": "kota", "name": "Jalan Kota", "sky": Color("1a1f33"), "floor": Color("181b26"), "plat": Color("2a3142"), "accent": Color("ffb860"),
+		"weathers": ["siang", "senja", "malam", "badai"]},
+	{"id": "atap", "name": "Atap Gedung", "sky": Color("16223a"), "floor": Color("1e2430"), "plat": Color("34404e"), "accent": Color("6ee8ff"),
+		"weathers": ["siang", "senja", "malam_hangat", "badai"]},
+	{"id": "sarang", "name": "Sarang Gorong-Gorong", "sky": Color("14241a"), "floor": Color("1a221c"), "plat": Color("2c3c2e"), "accent": Color("8fd13a"),
+		"weathers": ["mendung", "malam", "gerimis"]},
+	{"id": "reruntuhan", "name": "Reruntuhan Tambang", "sky": Color("282018"), "floor": Color("241e18"), "plat": Color("483c30"), "accent": Color("e09a48"),
+		"weathers": ["siang", "senja", "mendung"]},
+	{"id": "pabrik", "name": "Pabrik Peleburan", "sky": Color("2a2420"), "floor": Color("22201c"), "plat": Color("3a3a3a"), "accent": Color("ffa030"),
+		"weathers": ["senja", "mendung", "malam"]},
+	{"id": "katedral", "name": "Katedral Gotik", "sky": Color("141022"), "floor": Color("1c1824"), "plat": Color("383044"), "accent": Color("d94a64"),
+		"weathers": ["malam_hangat", "gerimis", "badai"]},
+	{"id": "benteng", "name": "Benteng Penjara Elit", "sky": Color("1c1816"), "floor": Color("201e1c"), "plat": Color("463c2a"), "accent": Color("ffd36b"),
+		"weathers": ["senja", "malam", "badai"]},
+	{"id": "menara", "name": "Menara Observatorium", "sky": Color("0e1a32"), "floor": Color("182234"), "plat": Color("2d425c"), "accent": Color("5ce8ff"),
+		"weathers": ["senja", "malam_hangat", "badai"]},
+	{"id": "lab", "name": "Laboratorium Cermin", "sky": Color("18142e"), "floor": Color("1b1c2c"), "plat": Color("363858"), "accent": Color("b86bff"),
+		"weathers": ["mendung", "malam_hangat", "gerimis"]},
+	{"id": "markas", "name": "Markas Pusat", "sky": Color("200e14"), "floor": Color("1a1418"), "plat": Color("3a2228"), "accent": Color("ff3a4a"),
+		"weathers": ["malam", "badai"]},
+	{"id": "pedesaan", "name": "Pedesaan Mbah Mulyono", "sky": Color("243028"), "floor": Color("282218"), "plat": Color("544028"), "accent": Color("ffd36b"),
+		"weathers": ["senja", "malam_hangat", "siang"]},
+	{"id": "pasar", "name": "Pasar Malam", "sky": Color("2a1830"), "floor": Color("2a1f1a"), "plat": Color("4a3020"), "accent": Color("ff6a4a"),
+		"weathers": ["senja", "malam_hangat", "gerimis"]},
 ]
-# Waktu per posisi wave dalam area (1..10). ambient tidak pernah di bawah 0.60 (tanda serangan tetap terbaca).
+# Siklus WAKTU berurutan realistis per wave: pagi -> siang -> sore -> malam -> pagi.
+# ambient tidak pernah di bawah AMBIENT_FLOOR (0.60) agar gerak & tanda serangan selalu terbaca.
+const TIME_ORDER := ["pagi", "siang", "sore", "malam"]
 const TIME_OF_DAY := {
-	"siang": {"name": "Siang", "ambient": Color(1.0, 1.0, 1.0), "lights": 0.0, "rain": false, "storm": false},
-	"senja": {"name": "Senja", "ambient": Color(0.95, 0.82, 0.72), "lights": 0.4, "rain": false, "storm": false},
-	"malam": {"name": "Malam", "ambient": Color(0.70, 0.70, 0.82), "lights": 0.9, "rain": true, "storm": false},
-	"badai": {"name": "Malam Badai", "ambient": Color(0.66, 0.66, 0.78), "lights": 1.0, "rain": true, "storm": true},
+	"pagi":  {"name": "Pagi",  "ambient": Color(0.96, 0.94, 0.88), "lights": 0.12, "day": 0.82, "morning": 1.0, "dusk": 0.0},
+	"siang": {"name": "Siang", "ambient": Color(1.00, 1.00, 1.00), "lights": 0.00, "day": 1.00, "morning": 0.0, "dusk": 0.0},
+	"sore":  {"name": "Sore",  "ambient": Color(0.95, 0.82, 0.72), "lights": 0.45, "day": 0.45, "morning": 0.0, "dusk": 1.0},
+	"malam": {"name": "Malam", "ambient": Color(0.72, 0.73, 0.85), "lights": 0.92, "day": 0.00, "morning": 0.0, "dusk": 0.0},
+	# Alias kompatibilitas bila ada preset/save lama
+	"senja": {"name": "Sore",  "ambient": Color(0.95, 0.82, 0.72), "lights": 0.45, "day": 0.45, "morning": 0.0, "dusk": 1.0},
+}
+# Siklus CUACA terpisah dari waktu: acak dengan durasi timer nyata (~2-3 menit) lintas wave!
+const WEATHERS := {
+	"cerah":   {"name": "Cerah",   "rain": 0.0,  "storm": false, "fog": 0.00, "ambient_mul": Color(1.00, 1.00, 1.00), "min_sec": 120.0, "max_sec": 180.0},
+	"mendung": {"name": "Mendung", "rain": 0.0,  "storm": false, "fog": 0.55, "ambient_mul": Color(0.90, 0.92, 0.95), "min_sec": 75.0,  "max_sec": 120.0},
+	"gerimis": {"name": "Gerimis", "rain": 0.48, "storm": false, "fog": 0.30, "ambient_mul": Color(0.92, 0.94, 0.98), "min_sec": 110.0, "max_sec": 160.0},
+	"hujan":   {"name": "Hujan",   "rain": 0.90, "storm": false, "fog": 0.42, "ambient_mul": Color(0.88, 0.90, 0.96), "min_sec": 160.0, "max_sec": 200.0},
+	"badai":   {"name": "Badai",   "rain": 1.00, "storm": true,  "fog": 0.55, "ambient_mul": Color(0.84, 0.86, 0.94), "min_sec": 135.0, "max_sec": 185.0},
 }
 const AMBIENT_FLOOR := 0.60
+
+# Denah platform unik per map. Semua jarak naik <= 45px (lompatan ~65px) & celah Merchant sisi kanan (x=752..896, y>=232) selalu bebas!
+const AREA_PLATFORMS := {
+	"kota": [
+		Rect2(60, 275, 120, 8), Rect2(156, 235, 120, 8), Rect2(252, 195, 120, 8),
+		Rect2(540, 275, 200, 8), Rect2(580, 235, 120, 8),
+		Rect2(908, 195, 120, 8), Rect2(1004, 235, 120, 8), Rect2(1100, 275, 120, 8),
+	],
+	"pasar": [
+		Rect2(60, 275, 120, 8), Rect2(156, 235, 120, 8), Rect2(252, 195, 120, 8),
+		Rect2(540, 275, 200, 8), Rect2(580, 235, 120, 8),
+		Rect2(908, 195, 120, 8), Rect2(1004, 235, 120, 8), Rect2(1100, 275, 120, 8),
+	],
+	"atap": [
+		Rect2(80, 275, 120, 8), Rect2(190, 235, 120, 8),
+		Rect2(360, 275, 200, 8), Rect2(440, 235, 120, 8), Rect2(540, 195, 120, 8), Rect2(620, 235, 120, 8),
+		Rect2(910, 235, 120, 8), Rect2(1020, 275, 120, 8),
+	],
+	"sarang": [
+		Rect2(70, 275, 200, 8), Rect2(170, 235, 120, 8),
+		Rect2(350, 275, 120, 8), Rect2(470, 235, 200, 8), Rect2(590, 195, 120, 8),
+		Rect2(950, 235, 120, 8), Rect2(1020, 275, 200, 8),
+	],
+	"reruntuhan": [
+		Rect2(60, 275, 120, 8), Rect2(130, 235, 120, 8), Rect2(210, 195, 120, 8),
+		Rect2(380, 275, 200, 8), Rect2(560, 235, 120, 8),
+		Rect2(910, 275, 200, 8), Rect2(960, 235, 120, 8), Rect2(1060, 195, 120, 8),
+	],
+	"pabrik": [
+		Rect2(60, 275, 120, 8), Rect2(150, 235, 200, 8), Rect2(230, 195, 120, 8),
+		Rect2(440, 275, 200, 8), Rect2(540, 235, 200, 8),
+		Rect2(910, 235, 200, 8), Rect2(1080, 275, 120, 8),
+	],
+	"katedral": [
+		Rect2(60, 275, 120, 8), Rect2(120, 235, 120, 8), Rect2(180, 195, 200, 8),
+		Rect2(560, 275, 120, 8),
+		Rect2(900, 195, 200, 8), Rect2(1020, 235, 120, 8), Rect2(1100, 275, 120, 8),
+	],
+	"benteng": [
+		Rect2(80, 275, 120, 8), Rect2(140, 235, 120, 8), Rect2(220, 195, 120, 8),
+		Rect2(440, 275, 120, 8), Rect2(520, 235, 120, 8), Rect2(560, 195, 180, 8),
+		Rect2(960, 235, 120, 8), Rect2(1060, 275, 120, 8),
+	],
+	"menara": [
+		Rect2(70, 275, 120, 8), Rect2(210, 235, 120, 8),
+		Rect2(420, 275, 120, 8), Rect2(540, 235, 120, 8), Rect2(480, 195, 120, 8),
+		Rect2(910, 275, 120, 8), Rect2(950, 235, 120, 8), Rect2(1080, 195, 120, 8),
+	],
+	"lab": [
+		Rect2(80, 275, 120, 8), Rect2(210, 235, 120, 8), Rect2(240, 195, 120, 8),
+		Rect2(540, 275, 200, 8),
+		Rect2(920, 195, 120, 8), Rect2(950, 235, 120, 8), Rect2(1080, 275, 120, 8),
+	],
+	"markas": [
+		Rect2(70, 275, 120, 8), Rect2(190, 235, 120, 8), Rect2(250, 195, 120, 8),
+		Rect2(540, 275, 200, 8), Rect2(580, 195, 120, 8),
+		Rect2(910, 195, 120, 8), Rect2(970, 235, 120, 8), Rect2(1090, 275, 120, 8),
+	],
+	"pedesaan": [
+		Rect2(70, 275, 120, 8), Rect2(160, 235, 200, 8),
+		Rect2(440, 275, 200, 8), Rect2(580, 235, 120, 8), Rect2(620, 195, 120, 8),
+		Rect2(960, 235, 120, 8), Rect2(1090, 275, 120, 8),
+	],
+}
+
+# Rintangan kecil khas tiap map (aktif hanya saat bertarung, mulai wave 11 / map boss 3 ke atas; wave 1-10 kosong).
+const AREA_HAZARDS := {
+	"sarang":     {"kind": "acid_drip",    "interval": 6.2, "warn": 1.2, "dmg": 6.0,  "count": 1, "burn": 3.5, "w": 54.0},
+	"reruntuhan": {"kind": "rockfall",     "interval": 5.6, "warn": 1.1, "dmg": 9.0,  "count": 2},
+	"pabrik":     {"kind": "fire_vent",    "interval": 5.4, "warn": 1.1, "dmg": 8.0,  "count": 2, "burn": 1.5, "w": 46.0},
+	"katedral":   {"kind": "lightning",    "interval": 5.2, "warn": 1.2, "dmg": 11.0, "count": 1, "w": 32.0},
+	"benteng":    {"kind": "searchlight",  "interval": 4.8, "warn": 1.0, "dmg": 11.0, "count": 1, "w": 40.0},
+	"menara":     {"kind": "sec_laser",    "interval": 5.0, "warn": 1.2, "dmg": 12.0, "count": 1},
+	"lab":        {"kind": "mirror_shard", "interval": 4.6, "warn": 1.1, "dmg": 10.0, "count": 2},
+	"markas":     {"kind": "panel_shock",  "interval": 4.2, "warn": 1.0, "dmg": 12.0, "count": 2, "w": 48.0},
+	"pedesaan":   {"kind": "coconut_drop", "interval": 4.6, "warn": 1.1, "dmg": 10.0, "count": 1, "burn": 2.2, "w": 44.0},
+}

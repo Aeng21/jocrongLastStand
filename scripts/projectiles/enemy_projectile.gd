@@ -2,12 +2,15 @@ extends Node2D
 ## Proyektil musuh. kind "orb" = bola (kena dinding), "wave" = gelombang tanah
 ## (harus dilompati). Pink = bisa diblok perisai; merah = harus dihindari.
 
+const SpriteLib := preload("res://scripts/components/sprite_lib.gd")
+
 var velocity := Vector2.ZERO
 var damage := 10.0
 var blockable := false
 var owner_enemy: Node = null   # penembak (menerima kabar blok sempurna)
 var reflected := false         # dipantulkan blok sempurna: melukai musuh, tidak lagi melukai pemain
 var kind := "orb"
+var skin := ""                 # skin visual opsional (mis. "kelapa", "akik_hijau", "akik_merah", "buntelan", "durian")
 var life := 3.5
 var travelled := 0.0
 var max_dist := 99999.0
@@ -127,14 +130,24 @@ func _land(pos: Vector2, hit_player := false) -> void:
 		Fx.explosion(land_pos, 14.0, pool_color)
 	queue_free()
 
-## Bom: ledakan area kecil, tidak bisa diblok (hindari / dash).
+## Bom / guguran batu: ledakan area kecil (atau pecahan batu + debu untuk guguran tambang).
 func _explode() -> void:
-	Fx.explosion(global_position, 30.0, Color("ff9a3c"))
-	Sfx.play("explosion", -6.0)
-	Fx.shake(2.0)
+	var is_rock := (skin == "batu" or skin == "puing")
+	var is_big := (skin == "puing")
+	if is_rock:
+		var hz := get_tree().get_first_node_in_group("hazards")
+		if hz != null and hz.has_method("add_rubble_impact"):
+			hz.add_rubble_impact(global_position, is_big)
+		Sfx.play("explosion", -9.0 if is_big else -11.0, 0.42 if is_big else 0.58)
+		Fx.shake(3.2 if is_big else 1.8)
+	else:
+		Fx.explosion(global_position, 30.0, Color("ff9a3c"))
+		Sfx.play("explosion", -6.0)
+		Fx.shake(2.0)
 	var p := get_tree().get_first_node_in_group("player")
 	if p and not p.health.dead:
-		var r := Rect2(global_position.x - 30.0, global_position.y - 34.0, 60.0, 44.0)
+		var rad := 36.0 if is_big else 30.0
+		var r := Rect2(global_position.x - rad, global_position.y - 34.0, rad * 2.0, 44.0)
 		if r.intersects(p.get_hurtbox()):
 			p.receive_attack(damage, self, false)
 	queue_free()
@@ -178,6 +191,8 @@ func _draw() -> void:
 	var pulse := sin(_age * 18.0)
 	var ang := velocity.angle() if velocity.length_squared() > 1.0 else 0.0
 
+	if skin != "" and _draw_skinned(ang, pulse):
+		return
 	if kind == "lob":
 		_draw_lob(ang, pulse)
 	elif kind == "bomb":
@@ -189,6 +204,113 @@ func _draw() -> void:
 			_draw_shockwave()
 	else:
 		_draw_orb(ang, pulse)
+
+func _draw_skinned(ang: float, pulse: float) -> bool:
+	if skin == "batu":
+		# Guguran batu tambang (Reruntuhan Colossus)
+		for i in _trail.size():
+			var u := float(i + 1) / float(_trail.size() + 1)
+			draw_circle(_trail[i] - global_position, 3.0 * u, Color(0.56, 0.48, 0.38, 0.28 * u))
+		draw_set_transform(Vector2.ZERO, _age * 5.0, Vector2.ONE)
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(-6, -2), Vector2(-3, -6), Vector2(4, -5), Vector2(6, 1), Vector2(2, 6), Vector2(-4, 5)
+		]), Color("2a221c"))
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(-4, -1), Vector2(-2, -4), Vector2(3, -3), Vector2(4, 1), Vector2(1, 4), Vector2(-3, 3)
+		]), Color("7a6856"))
+		draw_rect(Rect2(-2, -3, 3, 2), Color("b09a82"))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		return true
+	if skin == "puing":
+		# Bongkahan puing tambang besar (batu retak + potongan kayu balok penyangga)
+		for i in _trail.size():
+			var u := float(i + 1) / float(_trail.size() + 1)
+			var tp := _trail[i] - global_position
+			draw_circle(tp, 6.0 * u, Color(0.54, 0.46, 0.38, 0.26 * u))
+			draw_rect(Rect2(tp.x + sin(float(i) * 2.1) * 5.0, tp.y, 2.0, 2.0), Color(0.68, 0.58, 0.48, 0.45 * u))
+		draw_set_transform(Vector2.ZERO, _age * 2.8, Vector2.ONE)
+		# Potongan balok kayu patah menancap di puing
+		draw_rect(Rect2(-13, -3, 26, 5), Color("281b10"))
+		draw_rect(Rect2(-12, -2, 24, 3), Color("6a482a"))
+		# Bongkahan batu retak besar
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(-11, -3), Vector2(-7, -10), Vector2(4, -11), Vector2(12, -4),
+			Vector2(10, 7), Vector2(2, 10), Vector2(-9, 8)
+		]), Color("261f1a"))
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(-9, -2), Vector2(-5, -8), Vector2(3, -9), Vector2(9, -3),
+			Vector2(8, 5), Vector2(1, 8), Vector2(-7, 6)
+		]), Color("6e5d4e"))
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(-7, -2), Vector2(-4, -7), Vector2(2, -7), Vector2(1, -1)
+		]), Color("9c8872"))
+		# Garis retakan gelap melintang di batu
+		draw_line(Vector2(-3, -6), Vector2(1, 0), Color("261f1a"), 1.5)
+		draw_line(Vector2(1, 0), Vector2(6, 4), Color("261f1a"), 1.5)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		return true
+	if skin == "pecahan_kaca":
+		# Serpihan cermin berkilau bisa diblok (Laboratorium Mirror)
+		var col := Color("7fdcff") if reflected else Color("e09aff")
+		for i in _trail.size():
+			var u := float(i + 1) / float(_trail.size() + 1)
+			draw_circle(_trail[i] - global_position, 2.5 * u, Color(col, 0.35 * u))
+		draw_set_transform(Vector2.ZERO, ang, Vector2.ONE)
+		draw_circle(Vector2.ZERO, 7.5 + pulse * 0.5, Color(col, 0.25))
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(8, 0), Vector2(0, -4.5), Vector2(-7, 0), Vector2(0, 4.5)
+		]), Color("2a2240"))
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(6.5, 0), Vector2(0, -3.2), Vector2(-5.5, 0), Vector2(0, 3.2)
+		]), col.lightened(0.25))
+		draw_line(Vector2(-3, 0), Vector2(4, 0), Color.WHITE, 1.2)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		return true
+	var tex: Texture2D = SpriteLib.get_tex("res://assets/visuals/projectiles/mulyono/%s.png" % skin)
+	if tex == null:
+		return false
+	var n := _trail.size()
+	match skin:
+		"kelapa":
+			for i in n:
+				var u := float(i + 1) / float(n + 1)
+				draw_circle(_trail[i] - global_position, 2.6 * u, Color(0.55, 0.38, 0.22, 0.24 * u))
+			draw_set_transform(Vector2.ZERO, _age * 6.5, Vector2.ONE)
+			draw_texture(tex, -tex.get_size() * 0.5)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		"durian":
+			for i in n:
+				var u := float(i + 1) / float(n + 1)
+				draw_circle(_trail[i] - global_position, 2.8 * u, Color(0.68, 0.80, 0.24, 0.26 * u))
+			draw_circle(Vector2.ZERO, 9.0 + pulse * 0.5, Color(0.76, 0.88, 0.28, 0.16))
+			draw_set_transform(Vector2.ZERO, sin(_age * 10.0) * 0.18, Vector2.ONE)
+			draw_texture(tex, -tex.get_size() * 0.5)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		"buntelan":
+			for i in n:
+				var u := float(i + 1) / float(n + 1)
+				var pt := _trail[i] - global_position
+				draw_circle(pt, 4.0 * u, Color(0.45, 0.44, 0.48, 0.26 * u))
+				draw_circle(pt, 2.4 * u, Color(1.0, 0.52, 0.14, 0.45 * u))
+			draw_circle(Vector2.ZERO, 9.5 + pulse * 0.7, Color(1.0, 0.42, 0.12, 0.24))
+			draw_set_transform(Vector2.ZERO, _age * 4.5, Vector2.ONE)
+			draw_texture(tex, -tex.get_size() * 0.5)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		_:   # akik_hijau / akik_merah (batu akik berkilau, tetap jelas bisa diblok)
+			var gcol := Color("7fdcff") if reflected else (Color("48f098") if skin == "akik_hijau" else Color("ff5278"))
+			for i in n:
+				var u := float(i + 1) / float(n + 1)
+				draw_circle(_trail[i] - global_position, 2.8 * u, Color(gcol, 0.34 * u))
+			draw_circle(Vector2.ZERO, 8.2 + pulse * 0.7, Color(gcol, 0.28))
+			if blockable and not reflected:
+				draw_arc(Vector2.ZERO, 6.8 + pulse * 0.4, 0.0, TAU, 16, Color(1.0, 0.72, 0.92, 0.55), 1.0)
+			var mod := Color("9beeff") if reflected else Color.WHITE
+			draw_texture(tex, -tex.get_size() * 0.5, mod)
+			# Kilau bintang kecil berdenyut di permukaan batu akik
+			var sp := 2.4 + pulse * 0.9
+			draw_line(Vector2(-2.0 - sp, -2.0), Vector2(-2.0 + sp, -2.0), Color(1, 1, 1, 0.85), 1.0)
+			draw_line(Vector2(-2.0, -2.0 - sp), Vector2(-2.0, -2.0 + sp), Color(1, 1, 1, 0.85), 1.0)
+	return true
 
 func _draw_orb(ang: float, pulse: float) -> void:
 	# Jejak plasma meruncing di belakang proyektil

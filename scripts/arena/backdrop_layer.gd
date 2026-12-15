@@ -8,8 +8,17 @@ extends Node2D
 var kind := "sky"
 var lightning_flash := 0.0
 var lightning_bolt: Array = []   # Array of [Vector2, Vector2, float_width]
-var day_k := 0.0                 # 0 = malam, 1 = siang (F10, diatur atmosphere.apply_time)
-var area_sky := Color("1a1f33")  # warna langit khas area (placeholder)
+var day_k := 0.0                 # 0 = malam, 1 = siang (di-lerp halus dari atmosphere.gd)
+var target_day_k := 0.0
+var morning_k := 0.0             # 0..1 cahaya pagi segar (matahari terbit di timur)
+var target_morning_k := 0.0
+var dusk_k := 0.0                # 0..1 cahaya sore/senja (matahari terbenam di barat)
+var target_dusk_k := 0.0
+var rain_k := 0.0                # 0..1 intensitas hujan latar (halus)
+var target_rain_k := 0.0
+var fog_k := 0.0                 # 0..1 kabut cuaca
+var target_fog_k := 0.0
+var area_sky := Color("1a1f33")  # warna langit khas area
 var area_id := "kota"
 var _t := 0.0
 
@@ -30,12 +39,15 @@ func _draw() -> void:
 		"near_city":
 			_draw_near_city(rng)
 
-## Faktor senja (puncak di day_k ~ 0.45) & siang (day_k ~ 1.0).
+## Faktor sore/senja, pagi, & siang penuh (langsung dari target waktu berurutan yang di-lerp mulus).
 func _dusk_k() -> float:
-	return clampf(1.0 - absf(day_k - 0.45) / 0.42, 0.0, 1.0) if day_k > 0.05 and day_k < 0.92 else 0.0
+	return clampf(dusk_k, 0.0, 1.0)
+
+func _morning_k() -> float:
+	return clampf(morning_k, 0.0, 1.0)
 
 func _sun_k() -> float:
-	return clampf((day_k - 0.55) / 0.45, 0.0, 1.0)
+	return clampf(day_k * (1.0 - dusk_k * 0.85) * (1.0 - morning_k * 0.75), 0.0, 1.0)
 
 func _tint_bldg(night_col: Color) -> Color:
 	var dk := _dusk_k()
@@ -46,6 +58,13 @@ func _tint_bldg(night_col: Color) -> Color:
 		"pabrik": area_tint = Color(1.08, 1.00, 0.90)
 		"atap": area_tint = Color(0.92, 1.04, 1.15)
 		"markas": area_tint = Color(1.16, 0.86, 0.92)
+		"sarang": area_tint = Color(0.84, 1.12, 0.86)
+		"reruntuhan": area_tint = Color(1.18, 1.02, 0.84)
+		"katedral": area_tint = Color(1.04, 0.90, 1.14)
+		"benteng": area_tint = Color(1.12, 1.04, 0.92)
+		"menara": area_tint = Color(0.86, 1.02, 1.20)
+		"lab": area_tint = Color(0.98, 0.92, 1.22)
+		"pedesaan": area_tint = Color(0.88, 1.12, 0.86)
 	var base := night_col * area_tint
 	if dk > 0.01:
 		base = base.lerp(Color("3b2236") * area_tint, dk * 0.65)
@@ -71,18 +90,49 @@ func _draw_sky() -> void:
 			n_top = Color("040a18"); n_mid = Color("0e1e38"); n_hor = Color("1e3858")
 		"markas":
 			n_top = Color("120408"); n_mid = Color("260c14"); n_hor = Color("48141c")
+		"sarang":
+			n_top = Color("060e0a"); n_mid = Color("102218"); n_hor = Color("1f3c26")
+		"reruntuhan":
+			n_top = Color("140e0a"); n_mid = Color("2a1f16"); n_hor = Color("4c3624")
+		"katedral":
+			n_top = Color("0a0616"); n_mid = Color("1c1230"); n_hor = Color("3a1a32")
+		"benteng":
+			n_top = Color("0e0c0c"); n_mid = Color("221c18"); n_hor = Color("443222")
+		"menara":
+			n_top = Color("030816"); n_mid = Color("0c1c3a"); n_hor = Color("1c3a62")
+		"lab":
+			n_top = Color("09071a"); n_mid = Color("181438"); n_hor = Color("30225a")
+		"pedesaan":
+			n_top = Color("08121e"); n_mid = Color("142838"); n_hor = Color("2c4448")
 
 	# Palet senja & siang
 	var d_top := Color("241942"); var d_mid := Color("943a4c"); var d_hor := Color("f29d4b")
 	var s_top := Color("2e6bb0"); var s_mid := Color("5b9cd4"); var s_hor := Color("b4d8f2")
-	if area_id == "pabrik":
-		s_top = Color("4e6b82"); s_mid = Color("7e94a4"); s_hor = Color("c8c0ac")
+	if area_id == "pabrik" or area_id == "reruntuhan":
+		s_top = Color("5a6e7c"); s_mid = Color("8c9494"); s_hor = Color("d4c0a4")
 	elif area_id == "markas":
 		s_top = Color("3c3a4c"); s_mid = Color("6b5460"); s_hor = Color("a67474")
+	elif area_id == "sarang":
+		s_top = Color("244032"); s_mid = Color("3a5e44"); s_hor = Color("6e8c66")
+	elif area_id == "pedesaan":
+		d_top = Color("2a264e"); d_mid = Color("a64e52"); d_hor = Color("f6b25e")
+		s_top = Color("327ac8"); s_mid = Color("6cb4e8"); s_hor = Color("d4ecfa")
 
 	var c_top := n_top.lerp(d_top, dk).lerp(s_top, sk)
 	var c_mid := n_mid.lerp(d_mid, dk).lerp(s_mid, sk)
 	var c_hor := n_hor.lerp(d_hor, dk).lerp(s_hor, sk)
+	var mk := _morning_k()
+	if mk > 0.02:
+		# Langit pagi cerah segar (biru lembut atas + keemasan hangat di cakrawala!)
+		c_top = c_top.lerp(Color("3c78b8"), mk * 0.88)
+		c_mid = c_mid.lerp(Color("82bce2"), mk * 0.88)
+		c_hor = c_hor.lerp(Color("f7d49c"), mk * 0.92)
+	var overcast := clampf(fog_k * 0.75 + rain_k * 0.45, 0.0, 1.0)
+	if overcast > 0.02:
+		var fc := Color("627080") if day_k > 0.35 else Color("242e3e")
+		c_top = c_top.lerp(fc, overcast * 0.38)
+		c_mid = c_mid.lerp(fc, overcast * 0.44)
+		c_hor = c_hor.lerp(fc.lightened(0.10), overcast * 0.48)
 
 	for i in 24:
 		var t := float(i) / 23.0
@@ -91,34 +141,41 @@ func _draw_sky() -> void:
 			c = c.lerp(Color("6c8ecc"), lf * (0.48 - 0.16 * t))
 		draw_rect(Rect2(0, i * 15, 700, 16), c)
 
-	# Bintang malam di area Atap & Kota saat malam cerah/gerimis
-	if day_k < 0.25 and area_id in ["atap", "kota", "pasar"]:
-		var st_a := (1.0 - day_k * 4.0) * (0.65 if area_id == "atap" else 0.35)
-		for i in 28:
+	# Bintang malam (memudar mulus sesuai day_k)
+	if day_k < 0.35 and area_id in ["atap", "kota", "pasar", "pedesaan", "menara", "katedral", "lab"]:
+		var st_a := clampf((0.35 - day_k) / 0.35, 0.0, 1.0) * (0.72 if area_id in ["atap", "menara", "pedesaan"] else 0.40) * (1.0 - fog_k * 0.55)
+		for i in 30:
 			var sx := fmod(float(i) * 73.0 + 19.0, 680.0)
 			var sy := 10.0 + fmod(float(i) * 41.0, 110.0)
 			var tw := 0.5 + 0.5 * sin(_t * 2.2 + float(i))
 			draw_rect(Rect2(sx, sy, 2.0 if i % 5 == 0 else 1.0, 2.0 if i % 5 == 0 else 1.0), Color(0.92, 0.95, 1.0, st_a * tw))
 
-	# Matahari (siang/senja) atau Bulan (malam)
-	if sk > 0.35:
-		var sp := Vector2(510, 62)
-		draw_circle(sp, 58.0, Color(1.0, 0.96, 0.78, 0.14 * sk))
-		draw_circle(sp, 30.0, Color(1.0, 0.97, 0.84, 0.28 * sk))
-		draw_circle(sp, 16.0, Color("fff8dc"))
-	elif dk > 0.25:
-		var dp := Vector2(495, 178)
-		draw_circle(dp, 68.0, Color(1.0, 0.56, 0.24, 0.18 * dk))
-		draw_circle(dp, 38.0, Color(1.0, 0.72, 0.34, 0.32 * dk))
-		draw_circle(dp, 20.0, Color("ffd27d"))
-	else:
+	# Matahari Pagi (timur), Siang (tinggi), Sore (barat rendah), dan Bulan Malam — semua memudar halus!
+	var clear_sky := 1.0 - clampf(rain_k * 0.55 + fog_k * 0.35, 0.0, 0.75)
+	if mk > 0.05:
+		var ep := Vector2(165, 138)
+		draw_circle(ep, 62.0, Color(1.0, 0.86, 0.52, 0.16 * mk * clear_sky))
+		draw_circle(ep, 32.0, Color(1.0, 0.90, 0.62, 0.30 * mk * clear_sky))
+		draw_circle(ep, 17.0, Color(1.0, 0.95, 0.78, mk * clear_sky))
+	if sk > 0.05:
+		var sp := Vector2(360, 56)
+		draw_circle(sp, 58.0, Color(1.0, 0.96, 0.78, 0.14 * sk * clear_sky))
+		draw_circle(sp, 30.0, Color(1.0, 0.97, 0.84, 0.28 * sk * clear_sky))
+		draw_circle(sp, 16.0, Color(1.0, 0.97, 0.86, sk * clear_sky))
+	if dk > 0.05:
+		var dp := Vector2(520, 178)
+		draw_circle(dp, 68.0, Color(1.0, 0.56, 0.24, 0.18 * dk * clear_sky))
+		draw_circle(dp, 38.0, Color(1.0, 0.72, 0.34, 0.32 * dk * clear_sky))
+		draw_circle(dp, 20.0, Color(1.0, 0.82, 0.49, dk * clear_sky))
+	var moon_a := clampf((0.40 - day_k) / 0.40, 0.0, 1.0) * clear_sky
+	if moon_a > 0.05:
 		var mp := Vector2(525, 56)
-		var m_col := Color("f0c4c8") if area_id == "markas" else Color("dce4f2")
-		draw_circle(mp, 52.0, Color(m_col.r, m_col.g, m_col.b, 0.06 + 0.05 * lf))
-		draw_circle(mp, 32.0, Color(m_col.r, m_col.g, m_col.b, 0.10))
-		draw_circle(mp, 15.0, m_col)
-		draw_circle(mp + Vector2(-4, -3), 3.5, m_col.darkened(0.14))
-		draw_circle(mp + Vector2(5, 4), 4.5, m_col.darkened(0.18))
+		var m_col := Color("f0c4c8") if area_id in ["markas", "katedral"] else Color("dce4f2")
+		draw_circle(mp, 52.0, Color(m_col.r, m_col.g, m_col.b, (0.06 + 0.05 * lf) * moon_a))
+		draw_circle(mp, 32.0, Color(m_col.r, m_col.g, m_col.b, 0.10 * moon_a))
+		draw_circle(mp, 15.0, Color(m_col.r, m_col.g, m_col.b, moon_a))
+		draw_circle(mp + Vector2(-4, -3), 3.5, Color(m_col.darkened(0.14), moon_a))
+		draw_circle(mp + Vector2(5, 4), 4.5, Color(m_col.darkened(0.18), moon_a))
 
 	# Lapisan awan (putih cerah siang, jingga hangat senja, gelap badai malam)
 	for i in 7:
@@ -135,15 +192,16 @@ func _draw_sky() -> void:
 		draw_rect(Rect2(cx + 18.0, cy - 6.0, cw * 0.62, 7.0), cloud_dark)
 		draw_rect(Rect2(cx + 10.0, cy + 9.0, cw * 0.82, 3.0), cloud_rim)
 
-	# Lampu sorot berayun di langit khusus area Markas Pusat
-	if area_id == "markas":
+	# Lampu sorot berayun di langit khusus area Markas Pusat & Benteng Penjara
+	if area_id in ["markas", "benteng"]:
+		var scol := Color(1.0, 0.82, 0.38, 0.08 * (1.0 - sk * 0.5)) if area_id == "benteng" else Color(1.0, 0.24, 0.30, 0.075 * (1.0 - sk * 0.5))
 		for si in 2:
 			var bx := 150.0 + float(si) * 340.0
 			var sway := sin(_t * (0.9 + float(si) * 0.35) + float(si) * 2.0) * 140.0
 			draw_colored_polygon(PackedVector2Array([
 				Vector2(bx - 10.0, 360.0), Vector2(bx + 10.0, 360.0),
 				Vector2(bx + sway + 34.0, 0.0), Vector2(bx + sway - 34.0, 0.0)
-			]), Color(1.0, 0.24, 0.30, 0.075 * (1.0 - sk * 0.5)))
+			]), scol)
 
 	# Sambaran petir bercabang di langit malam badai
 	if lf > 0.04 and not lightning_bolt.is_empty():
@@ -158,6 +216,21 @@ func _draw_sky() -> void:
 
 func _draw_far_skyline(rng: RandomNumberGenerator) -> void:
 	var lf := clampf(lightning_flash, 0.0, 1.0)
+	if area_id == "pedesaan":
+		_draw_far_pedesaan(lf)
+		return
+	if area_id == "reruntuhan":
+		_draw_far_reruntuhan(lf)
+		return
+	if area_id == "katedral":
+		_draw_far_katedral(lf)
+		return
+	if area_id == "sarang":
+		_draw_far_sarang(lf)
+		return
+	if area_id == "menara":
+		_draw_far_menara(lf)
+		return
 	var base_col := _tint_bldg(Color("0d1222")).lerp(Color("1e2c4c"), lf * 0.55)
 	var rim_col := _tint_bldg(Color("1c2642")).lightened(0.18).lerp(Color("82a9e8"), lf * 0.8)
 	# Bianglala khas Pasar Malam berputar pelan di cakrawala jauh!
@@ -223,6 +296,27 @@ func _draw_far_skyline(rng: RandomNumberGenerator) -> void:
 
 func _draw_mid_city(rng: RandomNumberGenerator) -> void:
 	var lf := clampf(lightning_flash, 0.0, 1.0)
+	if area_id == "pedesaan":
+		_draw_mid_pedesaan(lf)
+		return
+	if area_id == "sarang":
+		_draw_mid_sarang(lf)
+		return
+	if area_id == "reruntuhan":
+		_draw_mid_reruntuhan(lf)
+		return
+	if area_id == "katedral":
+		_draw_mid_katedral(lf)
+		return
+	if area_id == "benteng":
+		_draw_mid_benteng(lf)
+		return
+	if area_id == "menara":
+		_draw_mid_menara(lf)
+		return
+	if area_id == "lab":
+		_draw_mid_lab(lf)
+		return
 	var bldg_col := _tint_bldg(Color("121626")).lerp(Color("222d48"), lf * 0.42)
 	var edge_col := _tint_bldg(Color("232c45")).lightened(0.15).lerp(Color("789cd6"), lf * 0.65)
 	var neon_palette := [Color("45e2ff"), Color("ff4a8d"), Color("ffb347"), Color("7dff9b")]
@@ -316,15 +410,15 @@ func _draw_near_city(rng: RandomNumberGenerator) -> void:
 	var lf := clampf(lightning_flash, 0.0, 1.0)
 	var wall_base := _tint_bldg(Color("0c0f1a"))
 	var rim_base := _tint_bldg(Color("1e253b")).lightened(0.12)
-	if area_id in ["atap", "markas"]:
-		# Atap terbuka / Markas punya dinding sendiri di area_props -> jaga lapisan near tetap bersih
-		if day_k < 0.25:
+	if area_id in ["atap", "markas", "pedesaan", "sarang", "reruntuhan", "katedral", "benteng", "menara", "lab"]:
+		# Map-map ini menggambar latar dekat & properti khasnya sendiri di area_props.gd
+		if rain_k > 0.02:
 			for ri in 90:
 				var rx := fmod(rng.randf_range(0.0, 1680.0) - _t * 62.0, 1680.0)
 				if rx < 0.0:
 					rx += 1680.0
 				var ry := fmod(rng.randf_range(0.0, 326.0) + _t * 270.0, 326.0)
-				draw_line(Vector2(rx, ry), Vector2(rx - 3.5, ry + 13.0), Color(0.68, 0.80, 0.96, (0.18 + 0.14 * lf) * (1.0 - day_k * 4.0)), 1.0)
+				draw_line(Vector2(rx, ry), Vector2(rx - 3.5, ry + 13.0), Color(0.68, 0.80, 0.96, (0.18 + 0.14 * lf) * rain_k), 1.0)
 		return
 	# Bangunan ruko/gudang pinggir jalan gelap + tangga darurat besi
 	var x := -16.0
@@ -368,13 +462,188 @@ func _draw_near_city(rng: RandomNumberGenerator) -> void:
 		var off := fmod(_t * (9.0 + i * 3.5) + i * 370.0, 1960.0)
 		draw_rect(Rect2(off - 420.0, 268.0 + i * 13.0, 860.0, 22.0), Color(0.45, 0.56, 0.78, 0.055))
 
-	# Lapisan hujan latar belakang (hanya saat malam/badai — siang & senja cerah kering!)
-	if day_k < 0.25:
-		var ra := (0.18 + 0.14 * lf) * (1.0 - day_k * 4.0)
+	# Lapisan hujan latar belakang (memudar halus sesuai rain_k!)
+	if rain_k > 0.02:
+		var ra := (0.18 + 0.14 * lf) * rain_k
 		for ri in 110:
 			var rx := fmod(rng.randf_range(0.0, 1680.0) - _t * 62.0, 1680.0)
 			if rx < 0.0:
 				rx += 1680.0
 			var ry := fmod(rng.randf_range(0.0, 326.0) + _t * 270.0, 326.0)
 			draw_line(Vector2(rx, ry), Vector2(rx - 3.5, ry + 13.0), Color(0.68, 0.80, 0.96, ra), 1.0)
+
+# ---------- Latar parallax khusus map baru ----------
+func _draw_far_pedesaan(lf: float) -> void:
+	# Gunung kembar Jawa + bukit hijau berlapis di kejauhan
+	var m1 := _tint_bldg(Color("182834")).lerp(Color("2e4456"), lf * 0.4)
+	var m2 := _tint_bldg(Color("1c342c")).lerp(Color("304e42"), lf * 0.35)
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(-40, 326), Vector2(140, 128), Vector2(310, 232),
+		Vector2(490, 108), Vector2(680, 210), Vector2(880, 140), Vector2(1020, 326)
+	]), m1)
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(-40, 326), Vector2(90, 218), Vector2(260, 198), Vector2(440, 224),
+		Vector2(630, 192), Vector2(820, 216), Vector2(1020, 326)
+	]), m2)
+	# Kabut lembah pagi/senja lembut
+	draw_rect(Rect2(-40, 236, 1060, 90), Color(0.62, 0.74, 0.68, 0.12 + 0.18 * fog_k))
+
+func _draw_mid_pedesaan(_lf: float) -> void:
+	# Terasering sawah hijau + siluet rumah joglo/atap genteng kampung & pohon kelapa bergoyang
+	var hill := _tint_bldg(Color("1e3a24"))
+	var paddy := _tint_bldg(Color("284e2a"))
+	draw_rect(Rect2(-20, 238, 1280, 88), hill)
+	for i in 4:
+		var y := 244.0 + float(i) * 18.0
+		draw_rect(Rect2(-20, y, 1280, 3.0), paddy.lightened(0.12))
+	# Rumah-rumah desa beratap genteng di kejauhan dengan jendela kuning hangat
+	for hx in [80.0, 320.0, 620.0, 880.0, 1110.0]:
+		draw_rect(Rect2(hx, 218.0, 56.0, 26.0), _tint_bldg(Color("2c241c")))
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(hx - 8.0, 220.0), Vector2(hx + 28.0, 198.0), Vector2(hx + 64.0, 220.0)
+		]), _tint_bldg(Color("52281c")))
+		draw_rect(Rect2(hx + 14.0, 225.0, 8.0, 8.0), Color(1.0, 0.80, 0.36, 0.72))
+		draw_rect(Rect2(hx + 34.0, 225.0, 8.0, 8.0), Color(1.0, 0.76, 0.32, 0.65))
+	# Siluet pohon kelapa di latar tengah
+	for px in [180.0, 470.0, 760.0, 1020.0]:
+		var sw := sin(_t * 1.4 + px * 0.02) * 3.0
+		draw_line(Vector2(px, 246.0), Vector2(px + sw, 174.0), _tint_bldg(Color("261e16")), 4.0)
+		for a in [-2.5, -1.9, -1.2, -0.5, 0.1]:
+			var tip := Vector2(px + sw, 174.0) + Vector2.from_angle(a) * 24.0
+			draw_line(Vector2(px + sw, 174.0), tip, _tint_bldg(Color("1a3c20")), 3.0)
+
+func _draw_far_sarang(lf: float) -> void:
+	# Dinding lengkung terowongan gorong-gorong raksasa di latar jauh
+	var wcol := _tint_bldg(Color("101c14")).lerp(Color("1e3424"), lf * 0.3)
+	draw_rect(Rect2(-40, 0, 1080, 326), wcol.darkened(0.25))
+	for ax in range(0, 1000, 160):
+		draw_rect(Rect2(ax, 40, 28, 286), wcol)
+		draw_arc(Vector2(ax + 94, 140), 70.0, PI, TAU, 16, wcol, 14.0)
+		# Aliran limbah hijau berpendar di dasar lengkungan
+		draw_rect(Rect2(ax + 68, 175, 10, 150), Color(0.42, 0.84, 0.24, 0.18))
+
+func _draw_mid_sarang(_lf: float) -> void:
+	var pipe := _tint_bldg(Color("1a2a20"))
+	var hi := _tint_bldg(Color("2e4c36"))
+	for py in [92.0, 186.0]:
+		draw_rect(Rect2(-20, py, 1280, 14.0), pipe)
+		draw_rect(Rect2(-20, py, 1280, 2.0), hi)
+		for jx in range(40, 1240, 140):
+			draw_rect(Rect2(jx, py - 3.0, 10.0, 20.0), hi)
+	# Kanal limbah hijau bercahaya di bawah
+	draw_rect(Rect2(-20, 282, 1280, 44), Color(0.22, 0.52, 0.16, 0.35))
+
+func _draw_far_reruntuhan(lf: float) -> void:
+	# Dinding gua tambang bawah tanah (bukan gunung segitiga!): dinding batu gelap berlapis + mulut lorong tambang
+	var wall := _tint_bldg(Color("1c1510")).lerp(Color("342820"), lf * 0.35)
+	var strata := _tint_bldg(Color("281e17")).lerp(Color("423328"), lf * 0.3)
+	var cave := _tint_bldg(Color("0e0a08"))
+	# Dinding cadas penuh dari atas sampai lantai (menyisakan sedikit celah retakan langit di atas)
+	draw_rect(Rect2(-40.0, 22.0, 1080.0, 304.0), wall)
+	# Lapisan garis strata batuan miring alami
+	for sy in [68.0, 118.0, 174.0, 232.0]:
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(-40.0, sy), Vector2(240.0, sy - 10.0), Vector2(560.0, sy + 8.0),
+			Vector2(1040.0, sy - 6.0), Vector2(1040.0, sy + 14.0), Vector2(-40.0, sy + 16.0)
+		]), strata)
+	# Mulut lorong tambang gelap melengkung di latar jauh
+	for tx in [110.0, 410.0, 730.0]:
+		draw_rect(Rect2(tx, 168.0, 112.0, 158.0), cave)
+		draw_circle(Vector2(tx + 56.0, 168.0), 56.0, cave)
+		draw_arc(Vector2(tx + 56.0, 168.0), 58.0, PI, TAU, 16, strata, 4.0)
+		# Garis rel lori tambang pudar masuk ke dalam lorong
+		draw_line(Vector2(tx + 34.0, 326.0), Vector2(tx + 46.0, 240.0), Color("3c3228"), 1.5)
+		draw_line(Vector2(tx + 78.0, 326.0), Vector2(tx + 66.0, 240.0), Color("3c3228"), 1.5)
+
+func _draw_mid_reruntuhan(_lf: float) -> void:
+	# Rangka balok kayu penyangga terowongan tambang + lentera gantung redup
+	var wood := _tint_bldg(Color("342519"))
+	var wood_hi := _tint_bldg(Color("4e3824"))
+	var rock_mid := _tint_bldg(Color("261e18"))
+	# Tonjolan dinding batu di belakang tiang kayu
+	for rx in range(0, 1260, 220):
+		var rw := 74.0 + fmod(float(rx) * 0.7, 36.0)
+		draw_rect(Rect2(rx, 46.0, rw, 280.0), rock_mid)
+	# Balok penyangga tambang latar (ukuran proporsional, tidak kegedean)
+	for bx in range(60, 1220, 220):
+		var top_y := 162.0
+		var frame_w := 92.0
+		draw_rect(Rect2(bx, top_y, 9.0, 326.0 - top_y), wood)
+		draw_rect(Rect2(bx, top_y, 2.0, 326.0 - top_y), wood_hi)
+		draw_rect(Rect2(bx + frame_w, top_y, 9.0, 326.0 - top_y), wood)
+		draw_rect(Rect2(bx + frame_w, top_y, 2.0, 326.0 - top_y), wood_hi)
+		# Balok melintang atas
+		draw_rect(Rect2(bx - 4.0, top_y - 4.0, frame_w + 17.0, 8.0), wood)
+		draw_rect(Rect2(bx - 4.0, top_y - 4.0, frame_w + 17.0, 2.0), wood_hi)
+		# Siku diagonal penyangga
+		draw_line(Vector2(bx + 8.0, top_y + 24.0), Vector2(bx + 26.0, top_y + 4.0), wood_hi, 3.5)
+		draw_line(Vector2(bx + frame_w + 1.0, top_y + 24.0), Vector2(bx + frame_w - 17.0, top_y + 4.0), wood_hi, 3.5)
+		# Lentera tambang kuning hangat kecil menggantung di tengah balok
+		var lx := bx + frame_w * 0.5 + 4.5
+		draw_line(Vector2(lx, top_y + 4.0), Vector2(lx, top_y + 15.0), Color("161210"), 1.0)
+		draw_circle(Vector2(lx, top_y + 18.0), 15.0, Color(1.0, 0.72, 0.28, 0.10))
+		draw_rect(Rect2(lx - 2.5, top_y + 15.0, 5.0, 6.0), Color("282018"))
+		draw_rect(Rect2(lx - 1.5, top_y + 16.0, 3.0, 4.0), Color("ffd36b"))
+	# Kabut debu tambang tipis di dekat lantai
+	draw_rect(Rect2(-20, 272, 1280, 54), Color(0.32, 0.25, 0.18, 0.24))
+
+func _draw_far_katedral(lf: float) -> void:
+	var gothic := _tint_bldg(Color("120e1c")).lerp(Color("26203c"), lf * 0.5)
+	for sx in range(30, 960, 150):
+		draw_rect(Rect2(sx, 120, 66, 206), gothic)
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(sx - 4, 120), Vector2(sx + 33, 46), Vector2(sx + 70, 120)
+		]), gothic)
+
+func _draw_mid_katedral(_lf: float) -> void:
+	var col := _tint_bldg(Color("181326"))
+	var rim := _tint_bldg(Color("342a4c"))
+	for ax in range(20, 1220, 190):
+		draw_rect(Rect2(ax, 84, 24, 242), col)
+		draw_rect(Rect2(ax, 84, 3, 242), rim)
+		# Jendela kaca patri bulat menyala hangat di antara pilar
+		var cx := ax + 106.0
+		draw_circle(Vector2(cx, 156.0), 34.0, Color(0.86, 0.26, 0.36, 0.22))
+		draw_arc(Vector2(cx, 156.0), 34.0, 0.0, TAU, 20, rim, 3.0)
+		draw_circle(Vector2(cx, 156.0), 16.0, Color(1.0, 0.72, 0.32, 0.25))
+
+func _draw_mid_benteng(_lf: float) -> void:
+	var wall := _tint_bldg(Color("1c1a18"))
+	var rim := _tint_bldg(Color("463c2c"))
+	draw_rect(Rect2(-20, 190, 1280, 136), wall)
+	for cx in range(0, 1260, 36):
+		draw_rect(Rect2(cx, 178, 22, 14), rim)
+	# Menara pengawas tinggi dengan lampu kuning hangat
+	for tx in [180.0, 610.0, 1040.0]:
+		draw_rect(Rect2(tx, 96, 46, 230), wall.lightened(0.08))
+		draw_rect(Rect2(tx - 6, 92, 58, 8), rim)
+		draw_rect(Rect2(tx + 10, 108, 26, 10), Color(1.0, 0.80, 0.34, 0.55))
+
+func _draw_far_menara(lf: float) -> void:
+	# Lautan awan di bawah menara + kubah observatorium jauh
+	var cloud := Color(0.18, 0.26, 0.42, 0.42).lerp(Color(0.64, 0.74, 0.88, 0.55), _sun_k())
+	draw_rect(Rect2(-40, 235, 1060, 95), cloud)
+	var dome := _tint_bldg(Color("12223c")).lerp(Color("284870"), lf * 0.45)
+	for dx in [160.0, 540.0, 860.0]:
+		draw_circle(Vector2(dx, 228.0), 54.0, dome)
+		draw_rect(Rect2(dx - 54.0, 228.0, 108.0, 98.0), dome)
+
+func _draw_mid_menara(_lf: float) -> void:
+	var steel := _tint_bldg(Color("16263e"))
+	var cyan := Color("5ce8ff")
+	for px in range(60, 1220, 220):
+		draw_rect(Rect2(px, 120, 16, 206), steel)
+		draw_arc(Vector2(px + 8, 120), 28.0, PI * 0.9, PI * 1.9, 14, steel.lightened(0.22), 3.0)
+		var bl := 0.45 + 0.55 * absf(sin(_t * 3.0 + px * 0.02))
+		draw_circle(Vector2(px + 8, 96), 4.0, Color(cyan.r, cyan.g, cyan.b, 0.5 * bl))
+
+func _draw_mid_lab(_lf: float) -> void:
+	var glass := _tint_bldg(Color("181632"))
+	var neon := Color("b86bff")
+	var cyan := Color("5ce8ff")
+	for lx in range(20, 1240, 120):
+		draw_rect(Rect2(lx, 108, 92, 218), glass)
+		draw_rect(Rect2(lx, 108, 92, 218), Color(neon.r, neon.g, neon.b, 0.28), false, 1.0)
+		# Kilau diagonal kaca cermin
+		draw_line(Vector2(lx + 12, 260), Vector2(lx + 72, 130), Color(cyan.r, cyan.g, cyan.b, 0.14), 6.0)
 

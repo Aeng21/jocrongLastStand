@@ -237,58 +237,97 @@ func _rebuild() -> void:
 		_rebuild())
 
 	UI.divider(_body)
-	# --- 1B. LATAR TEMPAT (AREA) & CUACA / WAKTU ---
+	# --- 1B. LATAR TEMPAT (AREA), WAKTU & CUACA ---
 	var ar := _arena()
 	if ar != null and ar.has_method("set_dev_environment"):
 		var cur_a := String(ar.get("dev_area_override"))
 		var cur_t := String(ar.get("dev_time_override"))
+		var cur_w := String(ar.get("dev_weather_override"))
 		var shown_a := "Otomatis (ikut wave)" if cur_a == "" else cur_a.capitalize()
 		for item in GameConfig.AREAS:
 			if String(item.id) == cur_a:
 				shown_a = String(item.name)
 				break
 		var time_labels := {
-			"": "Otomatis",
-			"siang": "Siang (Cerah)",
-			"senja": "Senja",
-			"malam": "Malam (Gerimis)",
-			"badai": "Badai (Hujan+Petir)",
+			"": "Auto (Berurutan)",
+			"pagi": "Pagi",
+			"siang": "Siang",
+			"sore": "Sore",
+			"malam": "Malam",
 		}
-		UI.label(_body, "LATAR TEMPAT & CUACA", 12, Color("6ee8ff"))
-		UI.label(_body, "Aktif: %s  ·  %s" % [shown_a, String(time_labels.get(cur_t, cur_t))], 10, Color("a8d8f0"))
-		# Baris pilih Area (5 area + Otomatis)
-		var ar_row1 := HBoxContainer.new()
-		ar_row1.add_theme_constant_override("separation", 4)
-		_body.add_child(ar_row1)
-		var ar_row2 := HBoxContainer.new()
-		ar_row2.add_theme_constant_override("separation", 4)
-		_body.add_child(ar_row2)
+		var weather_labels := {
+			"": "Auto (Timer)",
+			"cerah": "Cerah",
+			"mendung": "Mendung",
+			"gerimis": "Gerimis",
+			"hujan": "Hujan",
+			"badai": "Badai",
+		}
+		var live_w := String(ar.get("current_weather_id"))
+		var w_rem := int(ceil(maxf(float(ar.get("weather_left")), 0.0)))
+		UI.label(_body, "LATAR TEMPAT, WAKTU & CUACA", 12, Color("6ee8ff"))
+		UI.label(_body, "Aktif: %s  ·  %s  ·  %s (%ds)" % [
+			shown_a,
+			String(time_labels.get(cur_t, cur_t)),
+			String(weather_labels.get(cur_w, cur_w)) if cur_w != "" else ("%s" % String(weather_labels.get(live_w, live_w))),
+			w_rem
+		], 10, Color("a8d8f0"))
+		# Grid pilih Area (Otomatis + seluruh 12 map)
+		var ar_grid := GridContainer.new()
+		ar_grid.columns = 4
+		ar_grid.add_theme_constant_override("h_separation", 4)
+		ar_grid.add_theme_constant_override("v_separation", 3)
+		_body.add_child(ar_grid)
 		var area_opts := [["", "Otomatis"]]
 		for item in GameConfig.AREAS:
 			area_opts.append([String(item.id), String(item.name)])
 		for i in area_opts.size():
 			var aid := String(area_opts[i][0])
 			var anm := String(area_opts[i][1])
-			var target_row := ar_row1 if i < 3 else ar_row2
-			var ab := UI.button(target_row, anm, func():
-				ar.set_dev_environment(aid, String(ar.get("dev_time_override")))
-				_rebuild(), 10)
+			var ab := UI.button(ar_grid, anm, func():
+				ar.set_dev_environment(aid, String(ar.get("dev_time_override")), String(ar.get("dev_weather_override")))
+				_rebuild(), 9)
 			ab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			if cur_a == aid:
 				ab.add_theme_color_override("font_color", Color("7fe08a"))
-		# Baris pilih Cuaca / Waktu (4 cuaca + Otomatis)
-		var w_row := HBoxContainer.new()
-		w_row.add_theme_constant_override("separation", 4)
-		_body.add_child(w_row)
-		for opt in [["", "Auto"], ["siang", "Siang"], ["senja", "Senja"], ["malam", "Gerimis"], ["badai", "Badai"]]:
+		# Baris pilih Waktu (Auto + Pagi/Siang/Sore/Malam)
+		var t_grid := GridContainer.new()
+		t_grid.columns = 5
+		t_grid.add_theme_constant_override("h_separation", 4)
+		t_grid.add_theme_constant_override("v_separation", 3)
+		_body.add_child(t_grid)
+		for opt in [["", "Waktu: Auto"], ["pagi", "Pagi"], ["siang", "Siang"], ["sore", "Sore"], ["malam", "Malam"]]:
 			var tid := String(opt[0])
 			var tnm := String(opt[1])
-			var wb := UI.button(w_row, tnm, func():
-				ar.set_dev_environment(String(ar.get("dev_area_override")), tid)
-				_rebuild(), 10)
-			wb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var tb := UI.button(t_grid, tnm, func():
+				ar.set_dev_environment(String(ar.get("dev_area_override")), tid, String(ar.get("dev_weather_override")))
+				_rebuild(), 9)
+			tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			if cur_t == tid:
-				wb.add_theme_color_override("font_color", Color("ffd36b"))
+				tb.add_theme_color_override("font_color", Color("ffd36b"))
+		# Baris pilih Cuaca (Auto + Cerah/Mendung/Gerimis/Hujan/Badai)
+		var w_grid := GridContainer.new()
+		w_grid.columns = 6
+		w_grid.add_theme_constant_override("h_separation", 4)
+		w_grid.add_theme_constant_override("v_separation", 3)
+		_body.add_child(w_grid)
+		for opt in [["", "Cuaca: Auto"], ["cerah", "Cerah"], ["mendung", "Mendung"], ["gerimis", "Gerimis"], ["hujan", "Hujan"], ["badai", "Badai"]]:
+			var wid := String(opt[0])
+			var wnm := String(opt[1])
+			var wb := UI.button(w_grid, wnm, func():
+				ar.set_dev_environment(String(ar.get("dev_area_override")), String(ar.get("dev_time_override")), wid)
+				_rebuild(), 9)
+			wb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			if cur_w == wid:
+				wb.add_theme_color_override("font_color", Color("6ee8ff"))
+
+	UI.divider(_body)
+	# --- 1C. RINTANGAN MINI MAP (GLOBAL — BERLAKU DI GAME UTAMA & SEMUA AKUN) ---
+	var master_on: bool = Settings.area_hazards_enabled
+	var mb := UI.button(_body, "Rintangan Mini Map (Semua Akun): %s" % ("AKTIF" if master_on else "MATI"), func():
+		Settings.set_area_hazards_enabled(not Settings.area_hazards_enabled)
+		_rebuild(), 11)
+	mb.add_theme_color_override("font_color", Color("7fe08a") if master_on else Color("ff7a7a"))
 
 	UI.divider(_body)
 	# --- 2. STATUS & CHEAT UJI COBA ---
@@ -503,13 +542,10 @@ func _all_upgrades(maxed: bool) -> void:
 	Progress.changed.emit()
 	_rebuild()
 
-## Langsung ke wave boss: tanpa kroco, lalu mulai wave otomatis.
+## Langsung ke wave boss: tanpa kroco, langsung pindah ke map boss-nya & mulai wave.
 func _jump_boss(n: int) -> void:
 	Progress.dev_boss_only = true
 	_jump(n)
-	var a := _arena()
-	if a:
-		a.waves.start_next_wave()
 
 func _heal() -> void:
 	var p := _player()
@@ -523,6 +559,13 @@ func _jump(n: int) -> void:
 	if a == null:
 		return
 	n = maxi(n, 1)
+	if is_instance_valid(a.get("hazards")):
+		a.hazards.clear()
 	a.waves.jump_to_wave(n)
+	a.update_area_time(true)
+	var p := _player()
+	if p != null:
+		p.global_position = Vector2(155.0, float(a.FLOOR_Y))
+		p.velocity = Vector2.ZERO
 	close()
-	a.hud.show_message("LOMPAT KE WAVE %d\nTekan [%s] untuk memulai" % [n, Settings.action_text("next_wave")], 3.0)
+	a.waves.start_next_wave()

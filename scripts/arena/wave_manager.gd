@@ -183,12 +183,20 @@ func _physics_process(delta: float) -> void:
 			# Jeda awal 1.2 detik + tidak saat klik kiri ditahan, agar Spasi (ganti senjata)
 			# di akhir pertempuran tidak langsung memulai wave baru.
 			_intermission_t += delta
+			var busy := host != null and bool(host.get("_transitioning"))
+			if busy:
+				return
 			if Progress.mode == "endless" and auto_start_enabled and not Progress.perk_pending \
 					and _intermission_t >= float(GameConfig.ENDLESS.intermission):
 				start_next_wave()
 			elif auto_start_enabled and Input.is_action_just_pressed("next_wave") and _intermission_t >= 1.2 \
 					and not Input.is_action_pressed("shoot"):
-				start_next_wave()
+				# Di kampanye (termasuk Mode Develop): pemain berjalan ke sisi kanan layar untuk lanjut wave.
+				# Di Endless & test headless: tombol Spasi tetap berfungsi.
+				var walk_only := Progress.mode == "campaign" \
+					and DisplayServer.get_name() != "headless"
+				if not walk_only:
+					start_next_wave()
 		"fighting":
 			_spawn_cd -= delta
 			if not queue.is_empty() and _spawn_cd <= 0.0 and alive < Balance.max_alive(wave):
@@ -267,7 +275,7 @@ func jump_to_wave(n: int) -> void:
 	current_boss_id = ""
 	wave = n - 1
 	phase = "intermission"
-	_intermission_t = 0.0
+	_intermission_t = 1.2
 	Balance.enemy_dmg_mult = 1.0
 	if host and host.get("hud") and host.hud.view:
 		host.hud.view.boss = null

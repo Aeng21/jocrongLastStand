@@ -372,8 +372,14 @@ func test_bazooka() -> void:
 	var n0: int = arena.get_children().filter(func(n): return n.get_script() == R).size()
 	player.bazooka.fire()
 	var n1: int = arena.get_children().filter(func(n): return n.get_script() == R).size()
-	check("bazoka: roket diluncurkan & stok berkurang", n1 == n0 + 1 and PG.bazooka == 0 and not player.bazooka.aiming)
-	# Ganti senjata (1-4 / scroll / drag wheel) otomatis melepas bazoka tanpa harus menekan G lagi
+	check("bazoka: roket diluncurkan, stok habis & tabung tetap dipegang dalam kondisi kosong",
+		n1 == n0 + 1 and PG.bazooka == 0 and player.bazooka.aiming and not player.bazooka.is_loaded())
+	player.bazooka.fire()
+	var n2: int = arena.get_children().filter(func(n): return n.get_script() == R).size()
+	check("bazoka kosong: klik tembak lagi tidak meluncurkan roket", n2 == n1 and player.bazooka.aiming)
+	player.bazooka.cancel()
+	check("bazoka kosong: lepas lagi dengan G", not player.bazooka.aiming)
+	# Ganti senjata (1-4 / scroll / drag wheel) otomatis melepas bazoka (terisi maupun kosong) tanpa harus menekan G
 	PG.bazooka = 1
 	player.weapons.switch_to(0)
 	player.bazooka.aiming = true
@@ -388,31 +394,100 @@ func test_bazooka() -> void:
 	check("bazoka: drag roda senjata langsung lepas bazoka", not player.bazooka.aiming and player.weapons.current_id() == String(set_node.slots[0]))
 	PG.new_game("normal", ["bazooka_unlimited"])
 	check("mutator: bazoka tak terbatas", PG.has_bazooka())
+	player.bazooka.aiming = true
+	player.bazooka.aim_t = 0.8
+	player.bazooka.cooldown = 0.0
+	var m0: int = arena.get_children().filter(func(n): return n.get_script() == R).size()
+	player.bazooka.fire()
+	var m1: int = arena.get_children().filter(func(n): return n.get_script() == R).size()
+	check("mutator bazoka: setelah tembak tetap terpegang & kosong selama cooldown",
+		m1 == m0 + 1 and player.bazooka.aiming and player.bazooka.cooldown > 0.0 and not player.bazooka.is_loaded())
+	player.bazooka.tick(float(PG.mutator_cfg().bazooka_cooldown) + 0.1)
+	check("mutator bazoka: selesai cooldown langsung terisi & siap tembak lagi tanpa tekan G",
+		player.bazooka.aiming and player.bazooka.is_loaded() and player.bazooka.ready_to_fire())
+	player.bazooka.cancel()
 	PG.new_game("normal")
 	paused = false
 
 # ---------------------------------------------------------------- F10
 func test_areas() -> void:
-	print("--- area & waktu ---")
+	print("--- area per boss, platform dinamis, cuaca acak & jalan kanan ---")
 	var AP = load("res://scripts/arena/area_profile.gd")
 	PG.new_game("normal")
-	check("waktu: wave 1 siang, 5 senja, 7 malam, 10 badai",
-		AP.time_id(1) == "siang" and AP.time_id(5) == "senja" and AP.time_id(7) == "malam" and AP.time_id(10) == "badai")
-	check("area: wave 1-10 kota, 11 pasar, 45 markas, 51 kota lagi",
-		AP.area(1).id == "kota" and AP.area(11).id == "pasar" and AP.area(45).id == "markas" and AP.area(51).id == "kota")
+	check("map per boss (tiap 5 wave) + pedesaan eksklusif wave 51",
+		AP.area(1).id == "kota" and AP.area(6).id == "atap" and AP.area(11).id == "sarang"
+		and AP.area(16).id == "reruntuhan" and AP.area(21).id == "pabrik" and AP.area(26).id == "katedral"
+		and AP.area(31).id == "benteng" and AP.area(36).id == "menara" and AP.area(41).id == "lab"
+		and AP.area(46).id == "markas" and AP.area(51).id == "pedesaan" and AP.area(52).id == "kota")
+	PG.mode = "tutorial"
+	check("tutorial memakai aset Pasar Malam", AP.area(1).id == "pasar")
+	PG.mode = "practice"
+	PG.practice_boss = "mulyono"
+	check("latihan Mbah Mulyono langsung di map Pedesaan", AP.area(51).id == "pedesaan")
+	PG.new_game("normal")
 	var ok := true
 	for k in GameConfig.TIME_OF_DAY:
-		var c: Color = AP.safe_ambient(GameConfig.TIME_OF_DAY[k].ambient)
-		if c.r < 0.6 or c.g < 0.6 or c.b < 0.6:
-			ok = false
-	check("ambient tidak pernah di bawah 0,60 (tanda serangan terbaca)", ok)
+		var tc := Color(GameConfig.TIME_OF_DAY[k].ambient)
+		for wk in GameConfig.WEATHERS:
+			var wc := Color(GameConfig.WEATHERS[wk].ambient_mul)
+			var c: Color = AP.safe_ambient(tc * wc)
+			if c.r < 0.6 or c.g < 0.6 or c.b < 0.6:
+				ok = false
+	check("ambient tidak pernah di bawah 0,60 di seluruh kombinasi waktu x cuaca", ok)
+	# Waktu wajib berurutan realistis: pagi -> siang -> sore -> malam -> pagi
+	check("waktu berurutan realistis (pagi -> siang -> sore -> malam -> pagi)",
+		AP.time_id(1) == "pagi" and AP.time_id(2) == "siang" and AP.time_id(3) == "sore"
+		and AP.time_id(4) == "malam" and AP.time_id(5) == "pagi" and AP.time_id(6) == "siang")
+	# Cuaca acak selalu valid dan punya durasi realistis (hujan ~3 menit)
+	var w_ok := true
+	for _i in 10:
+		var wid: String = AP.roll_weather_id("cerah")
+		if not GameConfig.WEATHERS.has(wid) or wid == "cerah":
+			w_ok = false
+	var h_dur: float = AP.roll_weather_duration("hujan")
+	check("cuaca acak valid & durasi hujan terstruktur (~3 menit)", w_ok and h_dur >= 155.0 and h_dur <= 205.0)
+	# Platform dinamis aman: tidak pernah menimpa Merchant sisi kanan (x=752..896, y>=232) & tinggi <= 195
+	var p_ok := true
+	var merch_zone := Rect2(752, 232, 144, 88)
+	for ar in GameConfig.AREAS:
+		var pls: Array = AP.platforms_for(String(ar.id))
+		if pls.size() < 6:
+			p_ok = false
+		for r in pls:
+			if r.intersects(merch_zone) or r.position.y < 190.0 or r.position.y > 285.0:
+				p_ok = false
+	check("semua denah platform aman untuk lompatan & bebas bentrok Merchant sisi kanan", p_ok)
+	check("rintangan map mati di wave 1-10 (kota/atap) & aktif mulai wave 11 (sarang..pedesaan)",
+		not GameConfig.AREA_HAZARDS.has("kota") and not GameConfig.AREA_HAZARDS.has("atap")
+		and GameConfig.AREA_HAZARDS.has("sarang") and GameConfig.AREA_HAZARDS.has("pedesaan"))
+	var set_n := root.get_node("/root/Settings")
+	var prev_all: bool = set_n.area_hazards_enabled
+	set_n.set_area_hazards_enabled(false)
+	check("saklar dev global mematikan semua rintangan mini lintas akun", not set_n.is_area_hazard_enabled("sarang") and not set_n.is_area_hazard_enabled("pedesaan"))
+	set_n.set_area_hazards_enabled(true)
+	check("saklar dev global menyalakan kembali semua rintangan mini lintas akun", set_n.is_area_hazard_enabled("sarang") and set_n.is_area_hazard_enabled("reruntuhan"))
+	set_n.set_area_hazards_enabled(prev_all)
 	PG.start_wave = 11
 	await _load_arena()
-	check("arena mulai di area Pasar Malam saat lanjut wave 11", arena.area_id == "pasar" and arena.area_props.area_id == "pasar")
-	check("siang: hujan mati", arena.atmosphere.rain_k == 0.0 and not arena.atmosphere.storm)
-	waves.wave = 18
-	arena.update_area_time(true)
-	check("wave 19 (badai): hujan & petir", arena.atmosphere.rain_k == 1.0 and arena.atmosphere.storm)
+	check("arena mulai di Sarang Gorong-Gorong saat lanjut wave 11", arena.area_id == "sarang" and arena.area_props.area_id == "sarang")
+	# Uji jalan ke sisi kanan layar memicu transisi, waktu maju berurutan (sore -> malam),
+	# sementara cuaca (hujan 150 dtk) TETAP bertahan lintas wave selama timer belum habis!
+	arena.current_weather_id = "hujan"
+	arena.weather_left = 150.0
+	waves.phase = "intermission"
+	waves.wave = 15
+	waves._intermission_t = 2.0
+	player.global_position = Vector2(float(arena.WIDTH) - 10.0, float(arena.FLOOR_Y))
+	await wait(0.3)
+	check("jalan ke kanan memindah map (sarang -> reruntuhan), waktu maju (malam), hujan tetap lanjut",
+		arena.area_id == "reruntuhan" and waves.wave == 16 and waves.phase == "fighting"
+		and arena.current_time_id == "malam" and arena.current_weather_id == "hujan"
+		and player.global_position.x < 260.0)
+	# Saat timer hujan habis di tengah wave, cuaca otomatis berganti acak dengan durasi baru
+	arena.weather_left = 0.05
+	await wait(0.25)
+	check("timer cuaca habis di tengah wave -> cuaca berganti acak dengan durasi baru",
+		arena.current_weather_id != "hujan" and arena.weather_left >= 60.0)
 	PG.start_wave = 1
 	PG.new_game("normal")
 	paused = false

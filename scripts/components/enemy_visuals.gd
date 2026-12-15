@@ -26,7 +26,7 @@ const FOOT_ROWS := {
 	"basic": 6, "ranged": 6, "armored": 6, "fast": 5, "heavy": 8,
 	"bloater": 6, "phantom": 0, "medic": 6, "splitter": 6, "shield": 6,
 	"spitter": 6, "hunter": 6, "summoner": 6, "berserker": 6, "decoy": 6,
-	"warden": 10, "duelist": 8, "colossus": 14, "primewarden": 10,
+	"warden": 10, "duelist": 8, "primewarden": 10,
 	"sovereign": 8, "mirror": 6,
 }
 
@@ -406,8 +406,11 @@ static func draw_enemy(e) -> bool:
 				"tint": Color(ghost_col.r, ghost_col.g, ghost_col.b, 0.28 - float(g_i) * 0.10),
 			})
 
+	# Kaki berartikulasi Colossus (di balik pinggul torso agar sambungan mulus — melangkah & menghentak pakai kaki yang sama!)
+	if tid == "colossus":
+		_draw_colossus_legs(e, anim, wp, st_kind, ox, oy, sx, sy, lean, walk_phase, walk_blend)
 	# Lengan sisi belakang (jauh) digambar DI BELAKANG tubuh agar menyatu alami tanpa terlihat tempelan!
-	_draw_far_arm(e, tid, anim, wp, st_kind, ox, oy, lean)
+	_draw_far_arm(e, tid, anim, wp, st_kind, ox, oy, sx, sy, lean)
 
 	SpriteLib.draw_rig(e, tex, {
 		"sx": sx,
@@ -425,8 +428,8 @@ static func draw_enemy(e) -> bool:
 	})
 
 	# Senjata berartikulasi & lengan depan menyatu dari bawah pauldron bahu
-	_draw_articulated_weapons_and_telegraphs(e, tid, anim, wp, st_kind, style, ox, oy, lean)
-	_draw_special_overlays(e, tid, anim)
+	_draw_articulated_weapons_and_telegraphs(e, tid, anim, wp, st_kind, style, ox, oy, sx, sy, lean)
+	_draw_special_overlays(e, tid, anim, ox, oy, sx, sy, lean)
 
 	e.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
@@ -435,37 +438,42 @@ static func draw_enemy(e) -> bool:
 	return true
 
 
+## Mengonversi titik lokal sprite (x, y) ke posisi tepat mengikuti rig tubuh (sx, sy, ox, oy, lean).
+static func _rig_pt(p: Vector2, h: float, ox: float, oy: float, sx: float, sy: float, lean: float) -> Vector2:
+	var t := clampf(-p.y / maxf(h, 1.0), 0.0, 1.0)
+	return Vector2(p.x * sx + ox + lean * t, p.y * sy + oy)
+
 # ---------- senjata berartikulasi & efek isi daya serangan (tampak jelas serangan berasal dari mana!) ----------
-static func _draw_articulated_weapons_and_telegraphs(e, tid: String, anim: float, wp: float, kind: String, style: String, ox: float, oy: float, lean := 0.0) -> void:
+static func _draw_articulated_weapons_and_telegraphs(e, tid: String, anim: float, wp: float, kind: String, style: String, ox: float, oy: float, sx := 1.0, sy := 1.0, lean := 0.0) -> void:
 	var sk := clampf(float(e.attack_fx_t) / maxf(float(e.attack_fx_total), 0.05), 0.0, 1.0)
 	var strike := sin(sk * PI * 0.5)
 	var is_wind: bool = (String(e.state) == "windup")
 	var col := _atk_color(e, tid, kind)
-	var sh_ox := ox + lean * 0.66
+	var eh: float = maxf(float(e.height), 1.0)
 
 	match tid:
 		"warden":
-			_draw_warden_hammer(e, anim, is_wind, wp, strike, kind, col, sh_ox, oy, false)
+			_draw_warden_hammer(e, anim, is_wind, wp, strike, kind, col, ox, oy, sx, sy, lean, false)
 		"primewarden":
-			_draw_warden_hammer(e, anim, is_wind, wp, strike, kind, col, sh_ox, oy, true)
+			_draw_warden_hammer(e, anim, is_wind, wp, strike, kind, col, ox, oy, sx, sy, lean, true)
 		"duelist":
-			_draw_duelist_rapier(e, anim, is_wind, wp, strike, kind, col, sh_ox, oy)
+			_draw_duelist_rapier(e, anim, is_wind, wp, strike, kind, col, ox, oy, sx, sy, lean)
 		"sovereign":
-			_draw_sovereign_railgun(e, anim, is_wind, wp, strike, kind, col, sh_ox, oy)
+			_draw_sovereign_railgun(e, anim, is_wind, wp, strike, kind, col, ox, oy, sx, sy, lean)
 		"colossus":
-			_draw_colossus_arm_fx(e, anim, is_wind, wp, strike, kind, col, sh_ox, oy)
+			_draw_colossus_arm_fx(e, anim, is_wind, wp, strike, kind, col, ox, oy, sx, sy, lean)
 		"queen":
-			_draw_queen_attack_fx(e, anim, is_wind, wp, strike, kind, col, ox, oy)
+			_draw_queen_attack_fx(e, anim, is_wind, wp, strike, kind, col, ox, oy, sx, sy, lean)
 		"furnace":
-			_draw_furnace_attack_fx(e, anim, is_wind, wp, strike, kind, ox, oy)
+			_draw_furnace_attack_fx(e, anim, is_wind, wp, strike, kind, ox, oy, sx, sy, lean)
 		"matron":
-			_draw_matron_attack_fx(e, anim, is_wind, wp, strike, kind, col, ox, oy)
+			_draw_matron_attack_fx(e, anim, is_wind, wp, strike, kind, col, ox, oy, sx, sy, lean)
 		"architect":
-			_draw_architect_attack_fx(e, anim, is_wind, wp, strike, kind, col)
+			_draw_architect_attack_fx(e, anim, is_wind, wp, strike, kind, col, ox, oy, sx, sy, lean)
 		_:
 			# Untuk semua 17 kroco & Mirror: kilau isi daya tepat di senjata/cakar/mulut/tongkat saat windup!
 			if is_wind and wp > 0.05:
-				var p_origin := _mob_charge_origin(tid, kind, float(e.height), float(e.width)) + Vector2(ox, oy)
+				var p_origin := _rig_pt(_mob_charge_origin(tid, kind, eh, float(e.width)), eh, ox, oy, sx, sy, lean)
 				var rr := (3.0 + 5.5 * wp) * (0.85 + 0.25 * absf(sin(anim * 24.0)))
 				e.draw_circle(p_origin, rr + 2.5, Color(col, 0.28 + 0.25 * wp))
 				e.draw_circle(p_origin, rr * 0.65, Color(col, 0.85))
@@ -527,15 +535,17 @@ static func _draw_px_limb(e, a: Vector2, b: Vector2, half_w: float, col: Color, 
 	e.draw_line(a + top_n * (half_w - 0.8), b + top_n * (half_w - 0.8), hi, 1.2)
 	e.draw_line(a + bot_n * (half_w - 0.8), b + bot_n * (half_w - 0.8), sh, 1.2)
 
-static func _warden_pose(e, anim: float, is_wind: bool, wp: float, strike: float, kind: String, sh_ox: float, oy: float, gilded: bool) -> Dictionary:
-	# Mengembalikan posisi 2 tangan (hand_back & hand_front) yang jelas terlihat di depan & atas tubuh!
+static func _warden_pose(e, anim: float, is_wind: bool, wp: float, strike: float, kind: String, ox: float, oy: float, sx: float, sy: float, lean: float, gilded: bool) -> Dictionary:
+	# Mengembalikan posisi 2 tangan (hand_back & hand_front) yang terkunci persis pada gerak rig tubuh!
+	var eh: float = maxf(float(e.height), 1.0)
 	var base_y := -42.0 if not gilded else -45.0
-	var pivot := Vector2(10.0 + sh_ox, base_y + oy)
+	var base_pt := _rig_pt(Vector2(10.0, base_y), eh, ox, oy, sx, sy, lean)
+	var pivot := base_pt
 	var ang := deg_to_rad(-28.0) + sin(anim * 3.0) * 0.04
 	var charge_glow := 0.0
 
 	if String(e.state) == "charge":
-		pivot = Vector2(22.0 + sh_ox, base_y + 2.0 + oy)
+		pivot = base_pt + Vector2(12.0, 2.0)
 		ang = deg_to_rad(4.0)
 		charge_glow = 0.9
 	elif is_wind:
@@ -543,28 +553,28 @@ static func _warden_pose(e, anim: float, is_wind: bool, wp: float, strike: float
 		charge_glow = wp
 		if kind in ["slam", "quake", "leap", "@perch"]:
 			# Kedua tangan terangkat TINGGI di atas kepala memegang gada/halberd!
-			pivot = pivot.lerp(Vector2(6.0 + sh_ox, base_y - 32.0 + oy), we)
+			pivot = base_pt.lerp(base_pt + Vector2(-4.0, -32.0), we)
 			ang = lerpf(deg_to_rad(-28.0), deg_to_rad(-118.0), we)
 		elif kind == "swipe":
 			# Kedua tangan menarik palu jauh ke bahu kiri belakang sebelum menebas ke depan!
-			pivot = pivot.lerp(Vector2(-8.0 + sh_ox, base_y - 14.0 + oy), we)
+			pivot = base_pt.lerp(base_pt + Vector2(-18.0, -14.0), we)
 			ang = lerpf(deg_to_rad(-28.0), deg_to_rad(-146.0), we)
 		elif kind == "charge":
-			pivot = pivot.lerp(Vector2(18.0 + sh_ox, base_y + 3.0 + oy), we)
+			pivot = base_pt.lerp(base_pt + Vector2(8.0, 3.0), we)
 			ang = lerpf(deg_to_rad(-28.0), deg_to_rad(8.0), we)
 		elif kind == "volley":
-			pivot = pivot.lerp(Vector2(14.0 + sh_ox, base_y - 18.0 + oy), we)
+			pivot = base_pt.lerp(base_pt + Vector2(4.0, -18.0), we)
 			ang = lerpf(deg_to_rad(-28.0), deg_to_rad(-82.0), we)
 	elif strike > 0.01:
 		if kind in ["slam", "quake", "leap", "@perch"]:
 			# Kedua tangan mengayun penuh membanting palu keras ke tanah di depan!
-			pivot = pivot.lerp(Vector2(22.0 + sh_ox, base_y + 18.0 + oy), strike)
+			pivot = base_pt.lerp(base_pt + Vector2(12.0, 18.0), strike)
 			ang = lerpf(deg_to_rad(-28.0), deg_to_rad(50.0), strike)
 		elif kind == "swipe":
-			pivot = pivot.lerp(Vector2(24.0 + sh_ox, base_y + 6.0 + oy), strike)
+			pivot = base_pt.lerp(base_pt + Vector2(14.0, 6.0), strike)
 			ang = lerpf(deg_to_rad(-28.0), deg_to_rad(40.0), strike)
 		elif kind == "volley":
-			pivot = pivot.lerp(Vector2(16.0 + sh_ox, base_y - 8.0 + oy), strike)
+			pivot = base_pt.lerp(base_pt + Vector2(6.0, -8.0), strike)
 			ang = lerpf(deg_to_rad(-28.0), deg_to_rad(-44.0), strike)
 
 	var dir := Vector2.from_angle(ang)
@@ -582,42 +592,109 @@ static func _colossus_angles(e, anim: float, is_wind: bool, wp: float, strike: f
 	var far_ang := deg_to_rad(66.0) - walk_sw
 	if is_wind:
 		var we := wp * wp
-		if kind in ["stomp", "slam", "rubble"]:
-			# Kedua lengan pengepungan terangkat tinggi ke langit!
+		if kind in ["stomp", "rubble"]:
+			# Saat menginjak/menggertak tanah pakai kaki: kedua lengan merentang menjaga keseimbangan!
+			near_ang = lerpf(deg_to_rad(72.0), deg_to_rad(126.0), we)
+			far_ang = lerpf(deg_to_rad(66.0), deg_to_rad(18.0), we)
+		elif kind == "slam":
+			# Kedua lengan pengepungan terangkat tinggi ke langit sebelum menghantam lantai!
 			near_ang = lerpf(deg_to_rad(72.0), deg_to_rad(-112.0), we)
 			far_ang = lerpf(deg_to_rad(66.0), deg_to_rad(-100.0), we)
 		elif kind == "sweep":
 			near_ang = lerpf(deg_to_rad(72.0), deg_to_rad(-148.0), we)
 			far_ang = lerpf(deg_to_rad(66.0), deg_to_rad(40.0), we)
 	elif strike > 0.01:
-		if kind in ["stomp", "slam", "rubble"]:
-			near_ang = lerpf(deg_to_rad(72.0), deg_to_rad(86.0), strike)
-			far_ang = lerpf(deg_to_rad(66.0), deg_to_rad(78.0), strike)
+		if kind in ["stomp", "rubble"]:
+			near_ang = lerpf(deg_to_rad(72.0), deg_to_rad(108.0), strike)
+			far_ang = lerpf(deg_to_rad(66.0), deg_to_rad(36.0), strike)
+		elif kind == "slam":
+			near_ang = lerpf(deg_to_rad(72.0), deg_to_rad(78.0), strike)
+			far_ang = lerpf(deg_to_rad(66.0), deg_to_rad(74.0), strike)
 		elif kind == "sweep":
 			near_ang = lerpf(deg_to_rad(72.0), deg_to_rad(6.0), strike)
 			far_ang = lerpf(deg_to_rad(66.0), deg_to_rad(95.0), strike)
 	return {"near": near_ang, "far": far_ang}
 
-static func _draw_far_arm(e, tid: String, anim: float, wp: float, kind: String, ox: float, oy: float, lean: float) -> void:
+## Kaki berartikulasi asli Colossus: kedua kaki melangkah alami saat jalan, & kaki depan yang SAMA mengangkat lalu menghentak saat stomp/rubble!
+static func _draw_colossus_legs(e, anim: float, wp: float, kind: String, ox: float, oy: float, sx: float, sy: float, lean: float, walk_phase: float, walk_blend: float) -> void:
 	var sk := clampf(float(e.attack_fx_t) / maxf(float(e.attack_fx_total), 0.05), 0.0, 1.0)
 	var strike := sin(sk * PI * 0.5)
 	var is_wind: bool = (String(e.state) == "windup")
-	var sh_ox := ox + lean * 0.66
+	var is_stomp: bool = kind in ["stomp", "rubble"] and (is_wind or strike > 0.01)
+	var col := _atk_color(e, "colossus", kind)
+	var eh: float = maxf(float(e.height), 1.0)
+	var out := Color("0d0c16")
+
+	# Helper gambar 1 kaki lengkap (paha, pelindung lutut kotak khas Colossus, betis, sepatu baja)
+	var draw_leg := func(hip: Vector2, foot: Vector2, knee_fwd: float, thigh_c: Color, thigh_hi: Color, thigh_sh: Color, shin_c: Color, pad_c: Color, pad_hi: Color):
+		var mid := hip.lerp(foot, 0.48)
+		var bend := clampf(maxf(0.0, (-foot.y) * 0.36) + knee_fwd, 2.0, 20.0)
+		var knee := Vector2(mid.x + bend, mid.y - maxf(0.0, (-foot.y) * 0.14))
+		_draw_px_limb(e, hip, knee, 10.5, thigh_c, thigh_hi, thigh_sh, out)
+		_draw_px_limb(e, knee, foot + Vector2(0.0, -5.0), 9.5, shin_c, thigh_hi, thigh_sh, out)
+		# Pelindung lutut kotak khas Colossus (ikut bergerak bersama lutut!)
+		var kp := Rect2(knee.x - 8.5, knee.y - 7.0, 17.0, 14.0)
+		e.draw_rect(Rect2(kp.position - Vector2(1.2, 1.2), kp.size + Vector2(2.4, 2.4)), out)
+		e.draw_rect(kp, pad_c)
+		e.draw_rect(Rect2(kp.position, Vector2(kp.size.x, 2.5)), pad_hi)
+		# Sepatu baja berat dengan ujung kaki menapak rata
+		var boot := Rect2(foot.x - 11.0, foot.y - 8.0, 24.0, 8.5)
+		e.draw_rect(Rect2(boot.position - Vector2(1.2, 1.2), boot.size + Vector2(2.4, 2.4)), out)
+		e.draw_rect(boot, thigh_c)
+		e.draw_rect(Rect2(boot.position + Vector2(3.0, 1.0), Vector2(16.0, 3.0)), pad_c)
+		e.draw_rect(Rect2(boot.position + Vector2(3.0, 1.0), Vector2(16.0, 1.2)), pad_hi)
+
+	# 1. Kaki BELAKANG (kiri / -x): menapak mantap saat stomp, melangkah bergantian saat jalan
+	var hip_back := _rig_pt(Vector2(-12.0, -56.0), eh, ox, oy, sx, sy, lean)
+	var ph_b := walk_phase + PI
+	var stride_b := cos(ph_b) * 16.0 * walk_blend
+	var lift_b := maxf(0.0, sin(ph_b)) * 13.0 * walk_blend
+	var foot_back := Vector2(-13.0 + stride_b, -lift_b)
+	if is_stomp:
+		foot_back = Vector2(-16.0, 0.0)
+	draw_leg.call(hip_back, foot_back, 3.0 + lift_b * 0.4, Color("23242e"), Color("434657"), Color("14151c"), Color("282a36"), Color("484a5c"), Color("787c94"))
+
+	# 2. Kaki DEPAN (kanan / +x): melangkah bergantian saat jalan, & KAKI YANG SAMA ini mengangkat tinggi lalu menghentak saat stomp/rubble!
+	var hip_front := _rig_pt(Vector2(10.0, -56.0), eh, ox, oy, sx, sy, lean)
+	var stride_f := cos(walk_phase) * 16.0 * walk_blend
+	var lift_f := maxf(0.0, sin(walk_phase)) * 13.0 * walk_blend
+	var foot_front := Vector2(12.0 + stride_f, -lift_f)
+	if is_stomp:
+		var stomp_lift := (wp * wp * 34.0) if is_wind else (maxf(1.0 - strike * 2.2, 0.0) * 34.0)
+		foot_front = Vector2(16.0 + stomp_lift * 0.14, -stomp_lift)
+	draw_leg.call(hip_front, foot_front, 4.0 + (-foot_front.y) * 0.35, Color("3c3e4d"), Color("6c7087"), Color("22232b"), Color("454759"), Color("5a5d70"), Color("9498ad"))
+
+	# Efek peringatan & gelombang hentakan tepat di bawah kaki depan saat stomp/rubble
+	if is_stomp:
+		if is_wind and wp > 0.05:
+			var r_c := 10.0 + 10.0 * wp + sin(anim * 22.0) * 2.0
+			e.draw_circle(foot_front + Vector2(1.0, 0.0), r_c, Color(col, 0.28 * wp))
+			e.draw_rect(Rect2(foot_front.x - 16.0 * wp, -2.5, 34.0 * wp, 3.0), Color(col, 0.65 * wp))
+		elif strike > 0.01:
+			var sw := (1.0 - strike) * 44.0 + 16.0
+			e.draw_rect(Rect2(foot_front.x - sw, -3.0, sw * 2.0, 4.0), Color(col, 0.55 * strike))
+
+static func _draw_far_arm(e, tid: String, anim: float, wp: float, kind: String, ox: float, oy: float, sx: float, sy: float, lean: float) -> void:
+	var sk := clampf(float(e.attack_fx_t) / maxf(float(e.attack_fx_total), 0.05), 0.0, 1.0)
+	var strike := sin(sk * PI * 0.5)
+	var is_wind: bool = (String(e.state) == "windup")
+	var eh: float = maxf(float(e.height), 1.0)
 	var out := Color("0d0c16")
 
 	# Lengan kanan Warden/Prime Warden sekarang digambar jelas di depan torso dalam _draw_warden_hammer agar tidak tertutup dada!
 	if tid == "colossus":
 		var angs := _colossus_angles(e, anim, is_wind, wp, strike, kind)
-		var far_sh := Vector2(26.0 + sh_ox, -108.0 + oy)
+		var far_sh := _rig_pt(Vector2(26.0, -108.0), eh, ox, oy, sx, sy, lean)
 		var d := Vector2.from_angle(float(angs["far"]))
 		var mid := far_sh + d * 24.0
 		var fist := far_sh + d * 46.0
 		_draw_px_limb(e, far_sh, mid, 7.5, Color("3c3d47"), Color("5a5c6b"), Color("222229"), out)
 		_draw_px_limb(e, mid, fist, 9.5, Color("474854"), Color("6c6e80"), Color("262730"), out)
 
-static func _draw_warden_hammer(e, anim: float, is_wind: bool, wp: float, strike: float, kind: String, col: Color, ox: float, oy: float, gilded: bool) -> void:
-	# DUA TANGAN berzirah menggenggam palu/halberd bersama-sama dengan palet zirah identik!
-	var pose := _warden_pose(e, anim, is_wind, wp, strike, kind, ox, oy, gilded)
+static func _draw_warden_hammer(e, anim: float, is_wind: bool, wp: float, strike: float, kind: String, col: Color, ox: float, oy: float, sx: float, sy: float, lean: float, gilded: bool) -> void:
+	# DUA TANGAN berzirah menggenggam palu/halberd bersama-sama, terkunci rapat ke rig bahu tubuh!
+	var eh: float = maxf(float(e.height), 1.0)
+	var pose := _warden_pose(e, anim, is_wind, wp, strike, kind, ox, oy, sx, sy, lean, gilded)
 	var hand_back: Vector2 = pose["hand_back"]
 	var hand_front: Vector2 = pose["hand_front"]
 	var ang: float = float(pose["ang"])
@@ -634,9 +711,10 @@ static func _draw_warden_hammer(e, anim: float, is_wind: bool, wp: float, strike
 	var accent := Color("ff3b48") if not gilded else Color("ff7a2a")
 
 	var sf := float(e.facing if e.facing != 0 else 1)
-	var sh_y := (-55.0 if not gilded else -59.0) + oy
-	var right_sh := Vector2(15.0 + ox, sh_y)
-	var near_sh := Vector2(-13.0 + ox, sh_y)
+	var sh_y0 := -55.0 if not gilded else -59.0
+	var right_sh := _rig_pt(Vector2(15.0, sh_y0), eh, ox, oy, sx, sy, lean)
+	var near_sh := _rig_pt(Vector2(-13.0, sh_y0), eh, ox, oy, sx, sy, lean)
+	var sh_y := right_sh.y
 
 	# 1. Lengan KANAN (sisi depan/+x): saat mengayun ke atas, bahu digambar DI BELAKANG lengan agar lengan tidak terhalang!
 	var r_p_out := PackedVector2Array([
@@ -736,8 +814,9 @@ static func _draw_warden_hammer(e, anim: float, is_wind: bool, wp: float, strike
 	e.draw_rect(Rect2(-3.0, -3.5, 6.0, 2.0), arm_hi)
 	e.draw_set_transform(Vector2.ZERO, 0.0, Vector2(sf, 1.0))
 
-static func _draw_duelist_rapier(e, anim: float, is_wind: bool, wp: float, strike: float, kind: String, col: Color, ox: float, oy: float) -> void:
-	var shoulder := Vector2(5.0 + ox, -33.0 + oy)
+static func _draw_duelist_rapier(e, anim: float, is_wind: bool, wp: float, strike: float, kind: String, col: Color, ox: float, oy: float, sx: float, sy: float, lean: float) -> void:
+	var eh: float = maxf(float(e.height), 1.0)
+	var shoulder := _rig_pt(Vector2(5.0, -33.0), eh, ox, oy, sx, sy, lean)
 	var arm_ang := deg_to_rad(14.0) + sin(anim * 4.0) * 0.04
 	var wep_ang := deg_to_rad(-8.0) + sin(anim * 4.0) * 0.04
 	var arm_len := 13.0
@@ -785,8 +864,9 @@ static func _draw_duelist_rapier(e, anim: float, is_wind: bool, wp: float, strik
 		e.draw_line(tip + Vector2(0, -gr), tip + Vector2(0, gr), Color.WHITE, 1.2)
 	e.draw_set_transform(Vector2.ZERO, 0.0, Vector2(sf, 1.0))
 
-static func _draw_sovereign_railgun(e, anim: float, is_wind: bool, wp: float, strike: float, kind: String, col: Color, ox: float, oy: float) -> void:
-	var shoulder := Vector2(5.0 + ox, -35.0 + oy)
+static func _draw_sovereign_railgun(e, anim: float, is_wind: bool, wp: float, strike: float, kind: String, col: Color, ox: float, oy: float, sx: float, sy: float, lean: float) -> void:
+	var eh: float = maxf(float(e.height), 1.0)
+	var shoulder := _rig_pt(Vector2(5.0, -35.0), eh, ox, oy, sx, sy, lean)
 	var recoil_x := -7.0 * strike
 	var pitch := -0.16 * strike if strike > 0.01 else (0.0 if not is_wind else sin(anim * 3.0) * 0.02)
 	var sf := float(e.facing if e.facing != 0 else 1)
@@ -819,14 +899,26 @@ static func _draw_sovereign_railgun(e, anim: float, is_wind: bool, wp: float, st
 				e.draw_line(tip, tip + Vector2(180.0, 0.0), Color(PINK, 0.18 + 0.32 * wp), 1.0)
 	e.draw_set_transform(Vector2.ZERO, 0.0, Vector2(sf, 1.0))
 
-static func _draw_colossus_arm_fx(e, anim: float, is_wind: bool, wp: float, strike: float, kind: String, col: Color, ox: float, oy: float) -> void:
+static func _draw_colossus_arm_fx(e, anim: float, is_wind: bool, wp: float, strike: float, kind: String, col: Color, ox: float, oy: float, sx: float, sy: float, lean: float) -> void:
 	# Lengan pengepungan raksasa sisi DEPAN (pasangan lengan jauh sudah digambar di balik tubuh!)
+	var eh: float = maxf(float(e.height), 1.0)
 	var angs := _colossus_angles(e, anim, is_wind, wp, strike, kind)
-	var near_sh := Vector2(-14.0 + ox, -110.0 + oy)
+	var is_stomp: bool = kind in ["stomp", "rubble"]
+	var is_slam_down: bool = kind == "slam" and (strike > 0.01 or String(e.state) == "stagger")
+	var near_sh := _rig_pt(Vector2(-14.0, -110.0), eh, ox, oy, sx, sy, lean)
 	var ang: float = float(angs["near"])
 	var d := Vector2.from_angle(ang)
-	var elb := near_sh + d * 24.0
-	var fist := near_sh + d * 48.0
+	var arm_len := 48.0
+	if is_slam_down:
+		# Saat menghantam tanah (slam / kepalan tersangkut): bungkukkan bahu & panjangkan lengan agar kepalan BENAR-BENAR menumbuk lantai (y=0)!
+		var reach_k: float = 1.0 if String(e.state) == "stagger" else clampf(strike * 1.4, 0.0, 1.0)
+		near_sh.x += 18.0 * reach_k
+		near_sh.y += 38.0 * reach_k
+		arm_len = lerpf(48.0, 68.0, reach_k)
+	var elb := near_sh + d * (arm_len * 0.5)
+	var fist := near_sh + d * arm_len
+	if is_slam_down:
+		fist.y = minf(fist.y, -4.0)
 	var out := Color("0d0c16")
 	var sh_pts := PackedVector2Array([
 		Vector2(near_sh.x - 12, near_sh.y - 10), Vector2(near_sh.x + 10, near_sh.y - 12),
@@ -847,13 +939,14 @@ static func _draw_colossus_arm_fx(e, anim: float, is_wind: bool, wp: float, stri
 		e.draw_colored_polygon(sh_pts, out)
 		e.draw_colored_polygon(sh_in, Color("61606e"))
 		e.draw_line(Vector2(near_sh.x - 10, near_sh.y - 9), Vector2(near_sh.x + 9, near_sh.y - 10), Color("9e9db3"), 2.0)
-	if is_wind and wp > 0.05:
+	if not is_stomp and is_wind and wp > 0.05:
 		var r_c := 10.0 + 12.0 * wp + sin(anim * 22.0) * 2.0
 		e.draw_circle(fist, r_c, Color(col, 0.34 * wp))
 		e.draw_arc(fist, r_c * 0.85, 0.0, TAU, 18, Color(col.lightened(0.35), 0.85 * wp), 2.0)
 
-static func _draw_queen_attack_fx(e, anim: float, is_wind: bool, wp: float, strike: float, kind: String, col: Color, ox: float, oy: float) -> void:
-	var mouth := Vector2(48.0 + ox, -36.0 + oy)
+static func _draw_queen_attack_fx(e, anim: float, is_wind: bool, wp: float, strike: float, kind: String, col: Color, ox: float, oy: float, sx: float, sy: float, lean: float) -> void:
+	var eh: float = maxf(float(e.height), 1.0)
+	var mouth := _rig_pt(Vector2(48.0, -36.0), eh, ox, oy, sx, sy, lean)
 	if is_wind and wp > 0.05:
 		if kind in ["acid", "acid_fan"]:
 			var r_a := 5.0 + 8.0 * wp + sin(anim * 20.0) * 1.5
@@ -873,31 +966,33 @@ static func _draw_queen_attack_fx(e, anim: float, is_wind: bool, wp: float, stri
 			var rs := 8.0 + 18.0 * wp
 			e.draw_arc(mouth, rs, 0.0, TAU, 20, Color(col, 0.65 * wp), 2.0)
 
-static func _draw_furnace_attack_fx(e, anim: float, is_wind: bool, wp: float, strike: float, kind: String, ox: float, oy: float) -> void:
+static func _draw_furnace_attack_fx(e, anim: float, is_wind: bool, wp: float, strike: float, kind: String, ox: float, oy: float, bsx: float, bsy: float, lean: float) -> void:
 	var boost := (wp if is_wind else 0.0) + strike * 0.8
 	if boost <= 0.05:
 		return
-	# Semburan api bertekanan tinggi dari kedua cerobong & nosel samping!
-	for sx in [-13.0, 14.0]:
-		var sy := (-106.0 if sx < 0.0 else -100.0) + oy
-		var fh := (14.0 + 22.0 * boost) * (0.85 + 0.25 * absf(sin(anim * 28.0 + sx)))
+	var eh: float = maxf(float(e.height), 1.0)
+	# Semburan api bertekanan tinggi dari kedua cerobong & nosel samping (terkunci ke rig tubuh!)
+	for cx in [-13.0, 14.0]:
+		var stack_top := _rig_pt(Vector2(cx, -106.0 if cx < 0.0 else -100.0), eh, ox, oy, bsx, bsy, lean)
+		var fh := (14.0 + 22.0 * boost) * (0.85 + 0.25 * absf(sin(anim * 28.0 + cx)))
 		var pts := PackedVector2Array([
-			Vector2(sx - 6.0 + ox, sy), Vector2(sx + ox, sy - fh), Vector2(sx + 6.0 + ox, sy)
+			Vector2(stack_top.x - 6.0, stack_top.y), Vector2(stack_top.x, stack_top.y - fh), Vector2(stack_top.x + 6.0, stack_top.y)
 		])
 		e.draw_colored_polygon(pts, Color(1.0, 0.42, 0.12, 0.85 * clampf(boost, 0.0, 1.0)))
 		var inner := PackedVector2Array([
-			Vector2(sx - 3.0 + ox, sy), Vector2(sx + ox, sy - fh * 0.6), Vector2(sx + 3.0 + ox, sy)
+			Vector2(stack_top.x - 3.0, stack_top.y), Vector2(stack_top.x, stack_top.y - fh * 0.6), Vector2(stack_top.x + 3.0, stack_top.y)
 		])
 		e.draw_colored_polygon(inner, Color(1.0, 0.94, 0.62, 0.92 * clampf(boost, 0.0, 1.0)))
 	if kind in ["wall", "ball", "lanes", "meltdown"]:
-		var nz := Vector2(36.0 + ox, -52.0 + oy)
+		var nz := _rig_pt(Vector2(36.0, -52.0), eh, ox, oy, bsx, bsy, lean)
 		e.draw_circle(nz, 6.0 + 10.0 * boost, Color(1.0, 0.45, 0.12, 0.45))
 		e.draw_circle(nz, 3.0 + 4.0 * boost, Color("fff4b0"))
 
-static func _draw_matron_attack_fx(e, anim: float, is_wind: bool, wp: float, _strike: float, kind: String, col: Color, ox: float, oy: float) -> void:
+static func _draw_matron_attack_fx(e, anim: float, is_wind: bool, wp: float, _strike: float, kind: String, col: Color, ox: float, oy: float, sx: float, sy: float, lean: float) -> void:
 	if not is_wind or wp <= 0.05:
 		return
-	var origin := Vector2(12.0 + ox, -22.0 + oy)
+	var eh: float = maxf(float(e.height), 1.0)
+	var origin := _rig_pt(Vector2(12.0, -22.0), eh, ox, oy, sx, sy, lean)
 	if kind == "volley":
 		# 3 bulu energi pink berputar siap diluncurkan!
 		for i in 3:
@@ -906,21 +1001,24 @@ static func _draw_matron_attack_fx(e, anim: float, is_wind: bool, wp: float, _st
 			e.draw_circle(pt, 4.5 * wp, Color(PINK, 0.5))
 			e.draw_circle(pt, 2.2 * wp, Color.WHITE)
 	elif kind == "dive":
-		e.draw_arc(Vector2(ox, -28.0 + oy), 26.0 * (1.2 - wp * 0.4), -0.8, 0.8, 12, Color(col, 0.8 * wp), 2.0)
+		e.draw_arc(_rig_pt(Vector2(0.0, -28.0), eh, ox, oy, sx, sy, lean), 26.0 * (1.2 - wp * 0.4), -0.8, 0.8, 12, Color(col, 0.8 * wp), 2.0)
 	elif kind == "bombrun":
-		e.draw_circle(Vector2(ox, -6.0 + oy), 5.0 + 5.0 * wp, Color(AMBER, 0.6 * wp))
+		e.draw_circle(_rig_pt(Vector2(0.0, -6.0), eh, ox, oy, sx, sy, lean), 5.0 + 5.0 * wp, Color(AMBER, 0.6 * wp))
 
-static func _draw_architect_attack_fx(e, anim: float, is_wind: bool, wp: float, strike: float, _kind: String, col: Color) -> void:
+static func _draw_architect_attack_fx(e, anim: float, is_wind: bool, wp: float, strike: float, _kind: String, col: Color, ox: float, oy: float, sx: float, sy: float, lean: float) -> void:
 	var power := (wp if is_wind else 0.0) + strike * 0.7
 	if power <= 0.05:
 		return
-	var center := Vector2(0.0, -56.0)
+	var eh: float = maxf(float(e.height), 1.0)
+	var center := _rig_pt(Vector2(0.0, -56.0), eh, ox, oy, sx, sy, lean)
 	var r := 22.0 + 20.0 * power
 	e.draw_arc(center, r, anim * 4.0, anim * 4.0 + TAU * 0.75, 24, Color(col, 0.75 * power), 2.0)
 	e.draw_arc(center, r * 0.65, -anim * 5.0, -anim * 5.0 + TAU * 0.75, 18, Color(GOLD, 0.85 * power), 1.5)
 
 
-static func _draw_special_overlays(e, tid: String, anim: float) -> void:
+static func _draw_special_overlays(e, tid: String, anim: float, ox := 0.0, oy := 0.0, bsx := 1.0, bsy := 1.0, lean := 0.0) -> void:
+	var sf: float = float(e.facing) if int(e.facing) != 0 else 1.0
+	var eh: float = maxf(float(e.height), 1.0)
 	match tid:
 		"ranged":
 			if e.state == "windup":
@@ -955,46 +1053,136 @@ static func _draw_special_overlays(e, tid: String, anim: float) -> void:
 			if e.state == "windup" and int(anim * 14.0) % 2 == 0:
 				e.draw_circle(Vector2(0, -4), 4.0, Color(1.0, 0.28, 0.22, 0.8))
 		"queen":
-			# 3 kantung hijau titik lemah di tubuh Queen (koordinat identik dengan queen_boss.gd)
+			# 3 kantung asam organik tumbuh dari cangkang Queen (koordinat identik dengan queen_boss.gd)
 			var hp_arr = e.get("sac_hp")
 			if hp_arr != null:
+				var shell_dark := Color("3b0e1a")
+				var shell_mid := Color("6e1c2e")
+				var shell_rim := Color("942a3e")
+				var out_col := Color("120a10")
 				for i in mini(QUEEN_SAC_OFFSETS.size(), hp_arr.size()):
 					var pos: Vector2 = QUEEN_SAC_OFFSETS[i]
+					# Ikut persis gerak napas, bob, squash/stretch, lean, & arah hadap tubuh Queen!
+					var bx: float = pos.x * bsx + ox + lean * clampf(-pos.y / eh, 0.0, 1.0)
+					var by: float = pos.y * bsy + oy
+					var tilt := -0.35 if i == 0 else (0.0 if i == 1 else 0.35)
+					e.draw_set_transform(Vector2(bx * sf, by), tilt * sf, Vector2(sf * bsx, bsy))
 					if float(hp_arr[i]) > 0.0:
-						var g := 0.5 + 0.5 * sin(anim * 5.0 + float(i))
-						e.draw_circle(pos, 13.0 + g * 2.0, Color(0.45, 1.0, 0.25, 0.28))
-						e.draw_circle(pos, 10.0, Color("296b24"))
-						e.draw_circle(pos, 7.5, Color(0.45 + 0.25 * g, 0.95, 0.32))
-						e.draw_circle(pos + Vector2(-2, -2), 2.5, Color("ecffc4"))
+						var g := 0.5 + 0.5 * sin(anim * 5.2 + float(i) * 1.7)
+						var sx := 1.0 + 0.08 * sin(anim * 5.2 + float(i) * 1.7)
+						var sy := 1.0 - 0.06 * sin(anim * 5.2 + float(i) * 1.7)
+						# Pendar beracun lembut di sekitar kantung
+						e.draw_circle(Vector2(0.0, -2.0), 14.0 + g * 2.5, Color(0.48, 0.96, 0.24, 0.20 + 0.08 * g))
+						# Kantung telur/asam organik meruncing (bukan lingkaran polos!)
+						var pod_out := PackedVector2Array([
+							Vector2(-9.5 * sx, 5.0), Vector2(-10.5 * sx, -1.5), Vector2(-6.5 * sx, -9.5 * sy),
+							Vector2(0.0, -12.0 * sy), Vector2(6.5 * sx, -9.5 * sy), Vector2(10.5 * sx, -1.5),
+							Vector2(9.5 * sx, 5.0), Vector2(4.0 * sx, 8.5), Vector2(-4.0 * sx, 8.5)
+						])
+						e.draw_colored_polygon(pod_out, out_col)
+						var pod_dark := PackedVector2Array([
+							Vector2(-8.0 * sx, 4.5), Vector2(-9.0 * sx, -1.0), Vector2(-5.5 * sx, -8.0 * sy),
+							Vector2(0.0, -10.5 * sy), Vector2(5.5 * sx, -8.0 * sy), Vector2(9.0 * sx, -1.0),
+							Vector2(8.0 * sx, 4.5), Vector2(3.5 * sx, 7.2), Vector2(-3.5 * sx, 7.2)
+						])
+						e.draw_colored_polygon(pod_dark, Color("26581e"))
+						var pod_mid := PackedVector2Array([
+							Vector2(-6.0 * sx, 2.5), Vector2(-6.8 * sx, -2.0), Vector2(-4.0 * sx, -7.0 * sy),
+							Vector2(0.5, -8.5 * sy), Vector2(4.5 * sx, -6.5 * sy), Vector2(6.2 * sx, -1.0),
+							Vector2(5.0 * sx, 3.0), Vector2(0.0, 4.5)
+						])
+						e.draw_colored_polygon(pod_mid, Color(0.46 + 0.22 * g, 0.92, 0.28))
+						# Inti embrio berpendar + kilau basah di kiri atas
+						e.draw_circle(Vector2(-1.5, -3.5), 3.4 + g * 0.6, Color("d8ff8a"))
+						e.draw_rect(Rect2(-4.0, -6.5, 2.2, 2.2), Color("f6ffe0"))
+						# Urat gelap halus memeluk permukaan kantung
+						e.draw_line(Vector2(-6.5, 4.0), Vector2(-3.0, -2.5), Color(0.14, 0.30, 0.12, 0.72), 1.2)
+						e.draw_line(Vector2(6.0, 3.5), Vector2(2.5, -3.0), Color(0.14, 0.30, 0.12, 0.72), 1.2)
+						# Kelopak daging/cangkang merah Queen memeluk pangkal kantung (menyatu ke tubuh!)
+						var collar := PackedVector2Array([
+							Vector2(-11.5, 9.0), Vector2(-10.5, 2.5), Vector2(-6.5, 5.5),
+							Vector2(-2.0, 2.0), Vector2(2.0, 5.5), Vector2(6.5, 2.0),
+							Vector2(10.5, 4.0), Vector2(11.5, 9.0), Vector2(0.0, 11.5)
+						])
+						e.draw_colored_polygon(collar, shell_mid)
+						e.draw_polyline(PackedVector2Array([
+							Vector2(-10.5, 2.5), Vector2(-6.5, 5.5), Vector2(-2.0, 2.0),
+							Vector2(2.0, 5.5), Vector2(6.5, 2.0), Vector2(10.5, 4.0)
+						]), shell_rim, 1.4)
 					else:
-						e.draw_circle(pos, 7.0, Color("240b14"))
+						# Kawah cangkang pecah/kempis saat kantung sudah ditembak hancur
+						var crater := PackedVector2Array([
+							Vector2(-10.0, 7.0), Vector2(-8.5, 1.5), Vector2(-4.0, 3.5),
+							Vector2(0.0, 1.0), Vector2(4.5, 3.5), Vector2(8.5, 1.5),
+							Vector2(10.0, 7.0), Vector2(0.0, 9.5)
+						])
+						e.draw_colored_polygon(crater, shell_dark)
+						e.draw_circle(Vector2(0.0, 4.5), 4.2, Color("1a070e"))
+						e.draw_rect(Rect2(-1.5, 4.0, 3.0, 2.0), Color(0.45, 0.82, 0.22, 0.55))
+					e.draw_set_transform(Vector2.ZERO, 0.0, Vector2(sf, 1.0))
 		"colossus":
-			# Inti merah menyala di punggung (-x) sebagai titik lemah
+			# Inti reaktor punggung menyatu dengan cangkang baja belakang (-x) & ikut gerak tubuh!
+			e.draw_set_transform(Vector2((ox + lean * 0.58) * sf, oy), 0.0, Vector2(sf * bsx, bsy))
 			var glow := 0.55 + 0.45 * sin(anim * 6.0)
-			e.draw_circle(Vector2(-42, -92), 16.0 + glow * 4.0, Color(1.0, 0.28, 0.1, 0.25))
-			e.draw_rect(Rect2(-48, -108, 10, 32), Color("360f08"))
-			e.draw_rect(Rect2(-46, -104, 7, 24), Color(1.0, 0.35 + 0.35 * glow, 0.12))
-			e.draw_rect(Rect2(-44, -100, 3, 16), Color("ffe89e"))
+			var out_c := Color("0d0c16")
+			# Pendar hangat lembut di celah reaktor
+			e.draw_circle(Vector2(-37.0, -92.0), 15.0 + glow * 3.5, Color(1.0, 0.30, 0.10, 0.22))
+			# Rumah reaktor baja miring menempel rapat ke punggung Colossus
+			var housing := PackedVector2Array([
+				Vector2(-32.0, -113.0), Vector2(-43.0, -108.0), Vector2(-45.0, -92.0),
+				Vector2(-43.0, -76.0), Vector2(-32.0, -71.0)
+			])
+			e.draw_colored_polygon(housing, out_c)
+			var h_in := PackedVector2Array([
+				Vector2(-32.0, -111.0), Vector2(-41.5, -107.0), Vector2(-43.5, -92.0),
+				Vector2(-41.5, -77.0), Vector2(-32.0, -73.0)
+			])
+			e.draw_colored_polygon(h_in, Color("3c404f"))
+			# Pipa pengait baja atas & bawah menyambung ke zirah punggung
+			e.draw_rect(Rect2(-38.0, -110.0, 9.0, 4.0), Color("5d6278"))
+			e.draw_rect(Rect2(-38.0, -78.0, 9.0, 4.0), Color("5d6278"))
+			# Ruang inti plasma menyala di tengah rumah reaktor + kisi pengaman baja
+			e.draw_rect(Rect2(-42.0, -104.0, 8.0, 24.0), Color("280a06"))
+			e.draw_rect(Rect2(-41.0, -103.0, 6.0, 22.0), Color(1.0, 0.38 + 0.32 * glow, 0.12))
+			e.draw_rect(Rect2(-39.5, -100.0, 3.0, 16.0), Color("ffeaa0"))
+			for ry in [-98.0, -92.0, -86.0]:
+				e.draw_rect(Rect2(-42.5, ry, 9.0, 2.0), Color("262834"))
+			e.draw_set_transform(Vector2.ZERO, 0.0, Vector2(sf, 1.0))
 		"furnace":
+			e.draw_set_transform(Vector2((ox + lean * 0.55) * sf, oy), 0.0, Vector2(sf * bsx, bsy))
 			var pulse := sin(anim * 7.0)
-			# Asap cerobong
+			# Asap cerobong bahu
 			for i in 3:
 				var py := -112.0 - float(i) * 11.0 - fmod(anim * 16.0, 11.0)
 				e.draw_circle(Vector2(-13 + float(i) * 3.0, py), 5.0 + float(i) * 1.5, Color(0.35, 0.36, 0.42, 0.38 - float(i) * 0.1))
-			# Tungku api menyala
-			e.draw_rect(Rect2(-19, -65, 38, 22), Color("240800"))
-			e.draw_rect(Rect2(-16, -62, 32, 16), Color(1.0, 0.45 + 0.2 * pulse, 0.1))
-			e.draw_rect(Rect2(-10, -58, 20, 8), Color("ffe680"))
-			# Ventilasi biru saat terbuka (titik lemah x3!)
+			# Api tungku hidup menyatu di dalam bingkai perut robot (x=-19..+9, y=-65..-46)
+			e.draw_rect(Rect2(-19.0, -65.0, 28.0, 19.0), Color("280a04"))
+			e.draw_rect(Rect2(-19.0, -52.0, 28.0, 6.0), Color(0.95, 0.36 + 0.12 * pulse, 0.08))
+			for fi in 5:
+				var fx := -16.0 + float(fi) * 5.5
+				var fh := 7.0 + 5.5 * (0.5 + 0.5 * sin(anim * 13.0 + float(fi) * 1.9))
+				var fl := PackedVector2Array([
+					Vector2(fx - 3.2, -46.0), Vector2(fx, -46.0 - fh), Vector2(fx + 3.2, -46.0)
+				])
+				e.draw_colored_polygon(fl, Color(1.0, 0.48 + 0.18 * pulse, 0.10))
+				var fc := PackedVector2Array([
+					Vector2(fx - 1.6, -46.0), Vector2(fx, -46.0 - fh * 0.62), Vector2(fx + 1.6, -46.0)
+				])
+				e.draw_colored_polygon(fc, Color("ffe888"))
+			# Jeruji besi baja di depan api tungku agar menyatu 100% dengan badan robot
+			for gx in [-12.0, -5.0, 2.0]:
+				e.draw_rect(Rect2(gx, -65.0, 2.0, 19.0), Color("181a22"))
+				e.draw_rect(Rect2(gx, -65.0, 1.0, 19.0), Color("3c4252"))
+			# Ventilasi reaktor menyatu rata di sisi kanan torso (x=14..21, y=-65..-46):
+			# Saat tertutup menyatu dengan kisi-kisi baja sprite; saat terbuka berpendar cyan terang (titik lemah x3!)
 			var vopen: bool = bool(e.get("vent_open"))
-			e.draw_rect(Rect2(21, -52, 15, 26), Color("161820"))
 			if vopen:
-				e.draw_circle(Vector2(28, -39), 16.0 + 3.0 * pulse, Color(0.35, 0.9, 1.0, 0.32))
-				e.draw_rect(Rect2(23, -50, 11, 22), CYAN)
-				e.draw_rect(Rect2(26, -46, 5, 14), Color.WHITE)
-			else:
-				e.draw_rect(Rect2(23, -50, 11, 22), Color("323542"))
+				e.draw_circle(Vector2(17.5, -55.5), 14.0 + 2.5 * pulse, Color(0.35, 0.9, 1.0, 0.34))
+				e.draw_rect(Rect2(14.0, -65.0, 7.0, 19.0), CYAN)
+				e.draw_rect(Rect2(16.0, -62.0, 3.0, 13.0), Color.WHITE)
+			e.draw_set_transform(Vector2.ZERO, 0.0, Vector2(sf, 1.0))
 		"primewarden":
+			e.draw_set_transform(Vector2((ox + lean * 0.55) * sf, oy), 0.0, Vector2(sf * bsx, bsy))
 			var af: bool = bool(e.get("armor_front"))
 			var plate_x := 11.0 if af else -31.0
 			var core_x := -31.0 if af else 11.0
@@ -1005,14 +1193,17 @@ static func _draw_special_overlays(e, tid: String, anim: float) -> void:
 			e.draw_rect(Rect2(core_x + 2, -58, 16, 24), Color("4a140a"))
 			e.draw_rect(Rect2(core_x + 5, -54, 10, 16), Color("ff7a2a"))
 			e.draw_rect(Rect2(core_x + 7, -50, 6, 8), Color("ffe89e"))
+			e.draw_set_transform(Vector2.ZERO, 0.0, Vector2(sf, 1.0))
 		"mirror":
 			var mid: String = String(e.get("mirrored"))
 			var wtex := SpriteLib.get_tex(WEAPON_TEX.get(mid, WEAPON_TEX["handgun"]))
 			if wtex != null:
 				var wsz := wtex.get_size()
 				var rec := -4.0 * clampf(float(e.attack_fx_t) / 0.25, 0.0, 1.0)
-				e.draw_texture_rect(wtex, Rect2(2.0 + rec, -30.0 - wsz.y * 0.5, wsz.x, wsz.y), false, Color(0.95, 0.85, 1.0))
+				var gp := _rig_pt(Vector2(2.0 + rec, -30.0), eh, ox, oy, bsx, bsy, lean)
+				e.draw_texture_rect(wtex, Rect2(gp.x, gp.y - wsz.y * 0.5, wsz.x, wsz.y), false, Color(0.95, 0.85, 1.0))
 		"architect":
+			e.draw_set_transform(Vector2((ox + lean * 0.5) * sf, oy), 0.0, Vector2(sf * bsx, bsy))
 			var t_val: float = float(e.get("_t"))
 			var bob := sin(t_val * 2.0) * 3.0
 			var spin_mult := 2.4 if e.state == "windup" else 1.0
@@ -1031,9 +1222,10 @@ static func _draw_special_overlays(e, tid: String, anim: float) -> void:
 				e.draw_rect(r, Color(1.0, 0.3 + 0.4 * pulse, 0.2, 0.45))
 				e.draw_rect(r, Color(1.0, 0.9, 0.5, 0.9), false, 1.5)
 				e.draw_rect(r.grow(-6.0), Color(1.0, 0.95, 0.72, 0.85))
+			e.draw_set_transform(Vector2.ZERO, 0.0, Vector2(sf, 1.0))
 		"warden", "matron":
 			if e.state == "transition":
-				e.draw_circle(Vector2(0, -float(e.height) * 0.5), float(e.width) * 0.8, Color(1.0, 0.25, 0.22, 0.25))
+				e.draw_circle(_rig_pt(Vector2(0.0, -eh * 0.5), eh, ox, oy, bsx, bsy, lean), float(e.width) * 0.8, Color(1.0, 0.25, 0.22, 0.25))
 
 
 static func _draw_world_overlays(e, tid: String, anim: float) -> void:

@@ -8,14 +8,19 @@ extends Node2D
 
 const SpriteLib := preload("res://scripts/components/sprite_lib.gd")
 const BAZOOKA_TEX := "res://assets/visuals/weapons/bazooka.png"
+const BAZOOKA_EMPTY_TEX := "res://assets/visuals/weapons/bazooka_empty.png"
 const SMOKE_TEX := "res://assets/visuals/effects/bazooka/smoke_puff.png"
 
 var player
 var _back_layer: Node2D
+var _hooked := false
 var _was_aiming := false
-var _was_ready := false
 var _deploy := 0.0           # 0 = tersimpan di punggung, 1 = bertumpu penuh di bahu
-var _recoil := 0.0           # hentakan mundur singkat sesaat setelah menembak
+var _recoil := 0.0           # hentakan mundur kuat sesaat setelah menembak
+var _flash_t := 0.0          # kilat ledakan depan & backblast belakang saat meluncur
+var _smoke_left := 0.0       # asap tipis mengepul dari laras kosong setelah menembak
+var _smoke_cd := 0.0
+var _reload_pop := 0.0       # animasi klik saat roket baru masuk ke tabung (mutator)
 var _last_angle := 0.0
 var _last_origin := Vector2.ZERO
 var _last_crouch := false
@@ -32,7 +37,30 @@ func _ready() -> void:
 	_back_layer.draw.connect(_draw_back_layer)
 	add_child(_back_layer)
 
+func _hook_signals() -> void:
+	if _hooked or player == null or player.bazooka == null:
+		return
+	_hooked = true
+	if not player.bazooka.fired.is_connected(_on_bazooka_fired):
+		player.bazooka.fired.connect(_on_bazooka_fired)
+	if not player.bazooka.reloaded.is_connected(_on_bazooka_reloaded):
+		player.bazooka.reloaded.connect(_on_bazooka_reloaded)
+
+func _on_bazooka_fired(_muzzle_pos: Vector2, angle: float) -> void:
+	_last_angle = angle
+	_last_crouch = bool(player.crouching)
+	_recoil = 1.0
+	_flash_t = 0.14
+	_smoke_left = 1.4
+	_smoke_cd = 0.0
+	_spawn_fire_smoke(Vector2.ZERO, angle)
+
+func _on_bazooka_reloaded() -> void:
+	_reload_pop = 1.0
+	_smoke_left = 0.0
+
 func _process(delta: float) -> void:
+	_hook_signals()
 	if player != null and player.bazooka != null:
 		var aiming: bool = bool(player.bazooka.aiming)
 		var interrupted: bool = bool(player.health.dead) or bool(player.dashing) \
@@ -40,8 +68,9 @@ func _process(delta: float) -> void:
 		if interrupted:
 			_deploy = 0.0
 			_recoil = 0.0
+			_flash_t = 0.0
+			_smoke_left = 0.0
 			_was_aiming = false
-			_was_ready = false
 		elif aiming:
 			_last_angle = float(player.aim_angle)
 			_last_origin = player.get_muzzle_position() - player.global_position
@@ -49,21 +78,33 @@ func _process(delta: float) -> void:
 			var k: float = float(player.bazooka.aim_ratio())
 			var target_d := clampf(0.14 + 0.86 * k, 0.0, 1.0)
 			_deploy = move_toward(_deploy, target_d, delta * 6.5) if _deploy > target_d else maxf(_deploy, target_d)
-			_was_ready = bool(player.bazooka.ready_to_fire())
 			_was_aiming = true
+			# Asap panas tipis terus mengepul dari mulut laras KOSONG pasca tembakan!
+			if _smoke_left > 0.0 and not bool(player.bazooka.is_loaded()):
+				_smoke_left = maxf(_smoke_left - delta, 0.0)
+				_smoke_cd -= delta
+				if _smoke_cd <= 0.0:
+					_smoke_cd = 0.09
+					var d := _pose_data()
+					var mouth := _baz_to_player(Vector2(float(d.bx) + float(d.bw) * 0.76, float(d.by) + float(d.bh) * 0.48), d.anchor, float(d.lift_angle), float(d.y_sign))
+					_puffs.append({
+						"pos": mouth + Vector2(randf_range(-1.5, 1.5), randf_range(-1.0, 1.0)),
+						"vel": Vector2(randf_range(-8.0, 8.0), randf_range(-28.0, -16.0)),
+						"life": 0.42, "max_life": 0.42,
+						"size": randf_range(5.0, 9.0),
+						"col": Color("cfd6e4"),
+					})
 		else:
 			if _was_aiming:
-				var fired: bool = _was_ready and (absf(player.velocity.x) > 40.0 or float(player.bazooka.cooldown) > 0.0 or not Progress.has_bazooka())
-				if fired:
-					_spawn_fire_smoke(_last_origin, _last_angle)
-					_recoil = 1.0
-				elif _deploy > 0.15:
+				if _deploy > 0.15:
 					Sfx.play("switch", -6.0, 0.45)
 				_was_aiming = false
-				_was_ready = false
-			# Animasi menyimpan kembali bazoka ke belakang pundak (~0.17 dtk, selesai sebelum senjata utama muncul lagi)
+			_smoke_left = 0.0
+			# Animasi menyimpan kembali bazoka ke belakang pundak (~0.17 dtk)
 			_deploy = move_toward(_deploy, 0.0, delta * 6.0)
-		_recoil = move_toward(_recoil, 0.0, delta * 5.2)
+		_recoil = move_toward(_recoil, 0.0, delta * 4.4)
+		_flash_t = maxf(_flash_t - delta, 0.0)
+		_reload_pop = move_toward(_reload_pop, 0.0, delta * 5.0)
 
 	for i in range(_puffs.size() - 1, -1, -1):
 		var pf: Dictionary = _puffs[i]
@@ -191,14 +232,14 @@ func _pose_data() -> Dictionary:
 	var rest_x := dir_sign * (2.5 if is_pitik else 4.0)
 	# Animasi keluar/simpan: berayun naik dari punggung belakang ke atas bahu
 	var sling_off := Vector2(-dir_sign * 7.0, 6.5)
-	var lift_angle := aim - dir_sign * (1.0 - ease_d) * 0.85 - dir_sign * _recoil * 0.22
+	var lift_angle := aim - dir_sign * (1.0 - ease_d) * 0.85 - dir_sign * _recoil * 0.28
 	var dir := Vector2.from_angle(lift_angle)
-	var anchor := Vector2(rest_x, rest_y) + sling_off * (1.0 - ease_d) - dir * (5.5 * _recoil)
+	var anchor := Vector2(rest_x, rest_y) + sling_off * (1.0 - ease_d) - dir * (7.5 * _recoil - 2.2 * _reload_pop)
 
-	# Dimensi bazoka besar di bahu: ekor belakang (-26) tembus keluar jelas di balik kepala, hulu ledak (+25) menjulur gagah di depan!
-	var bw := 46.0 if is_pitik else 52.0
-	var bh := 15.0 if is_pitik else 16.5
-	var bx := -23.0 if is_pitik else -26.5
+	# Dimensi bazoka 52x18 di bahu: ekor belakang (-26) tembus keluar jelas di balik kepala, hulu ledak (+26) menjulur gagah di depan!
+	var bw := 48.0 if is_pitik else 54.0
+	var bh := 15.5 if is_pitik else 18.0
+	var bx := -24.0 if is_pitik else -27.0
 	var by := -bh * 0.56
 
 	# Posisi kedua bahu & genggaman (terangkat ke atas ke bawah laras & pemicu bazoka!)
@@ -235,16 +276,41 @@ func _draw_back_layer() -> void:
 	# 1. Tangan belakang (terangkat menopang laras depan bazoka di sisi belakang tabung)
 	_draw_wing_curved(_back_layer, d.far_shoulder, d.front_hand, float(d.dir_sign), true, bool(d.crouching), alpha)
 
-	# 2. Tabung bazoka bertumpu tinggi di atas bahu (ekor belakang muncul di balik kepala, laras depan menjulur gagah!)
-	var btex := SpriteLib.get_tex(BAZOOKA_TEX)
+	# 2. Tabung bazoka bertumpu tinggi di atas bahu: TERISI (bazooka.png) vs KOSONG (bazooka_empty.png)!
+	var loaded: bool = bool(player.bazooka.is_loaded())
+	var btex := SpriteLib.get_tex(BAZOOKA_TEX if loaded else BAZOOKA_EMPTY_TEX)
 	_back_layer.draw_set_transform(anchor, lift_angle, Vector2(1.0, y_sign))
 	if btex != null:
 		_back_layer.draw_texture_rect(btex, Rect2(bx, by, bw, bh), false, Color(1.0, 1.0, 1.0, alpha))
-		if bool(d.ready) and int(Time.get_ticks_msec() / 140) % 2 == 0:
+		if loaded and bool(d.ready) and int(Time.get_ticks_msec() / 140) % 2 == 0:
 			_back_layer.draw_rect(Rect2(bx + bw - 4.5, by + bh * 0.36, 4.0, 4.0), Color(1.0, 0.94, 0.60, 0.92))
 	else:
 		_back_layer.draw_line(Vector2(bx + 2.0, 0.0), Vector2(bx + bw - 2.0, 0.0), Color(0.18, 0.29, 0.14, alpha), 8.5)
 		_back_layer.draw_line(Vector2(bx + 2.0, 0.0), Vector2(bx + bw - 2.0, 0.0), Color(0.30, 0.42, 0.23, alpha), 6.5)
+	# Semburan api backblast di ekor belakang + kilat peluncuran di mulut laras saat roket baru keluar!
+	if _flash_t > 0.0:
+		var fk := clampf(_flash_t / 0.14, 0.0, 1.0)
+		var rear_x := bx + 1.0
+		var front_x := bx + bw * 0.76
+		var mid_y := by + bh * 0.48
+		# Api backblast kerucut menggelegar ke belakang
+		_back_layer.draw_colored_polygon(PackedVector2Array([
+			Vector2(rear_x, mid_y - 3.0),
+			Vector2(rear_x - 22.0 * fk, mid_y - 9.0 * fk),
+			Vector2(rear_x - 26.0 * fk, mid_y),
+			Vector2(rear_x - 22.0 * fk, mid_y + 9.0 * fk),
+			Vector2(rear_x, mid_y + 3.0),
+		]), Color(1.0, 0.46, 0.14, 0.85 * fk))
+		_back_layer.draw_colored_polygon(PackedVector2Array([
+			Vector2(rear_x, mid_y - 1.5),
+			Vector2(rear_x - 13.0 * fk, mid_y - 4.5 * fk),
+			Vector2(rear_x - 15.0 * fk, mid_y),
+			Vector2(rear_x - 13.0 * fk, mid_y + 4.5 * fk),
+			Vector2(rear_x, mid_y + 1.5),
+		]), Color(1.0, 0.94, 0.68, 0.95 * fk))
+		# Kilat semburan depan di mulut tabung kosong
+		_back_layer.draw_circle(Vector2(front_x + 3.0, mid_y), 8.5 * fk, Color(1.0, 0.76, 0.26, 0.65 * fk))
+		_back_layer.draw_circle(Vector2(front_x + 2.0, mid_y), 4.5 * fk, Color(1.0, 0.98, 0.82, 0.95 * fk))
 	_back_layer.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 ## Layer DEPAN (di depan tubuh ayam): asap backblast, garis bidik, tangan depan yang terangkat memegang pemicu, & "SIAP!".
@@ -280,9 +346,10 @@ func _draw() -> void:
 	var bw: float = float(d.bw)
 	var bh: float = float(d.bh)
 
-	# 2. Garis bidik (muncul dari ujung hulu ledak di bahu)
+	# 2. Garis bidik (hanya muncul bila bazoka TERISI roket; bila tabung kosong tidak menampilkan laser siap)
 	var t_ms := Time.get_ticks_msec() / 1000.0
-	if aiming:
+	var loaded: bool = bool(player.bazooka.is_loaded())
+	if aiming and loaded:
 		var ease_k := 1.0 - pow(1.0 - k, 2.5)
 		var sight_len := 72.0 + 300.0 * ease_k
 		var sight_dir := Vector2.from_angle(aim)
@@ -305,12 +372,29 @@ func _draw() -> void:
 	# 3. Tangan depan terangkat ke bahu menggenggam gagang pemicu bazoka!
 	_draw_wing_curved(self, d.near_shoulder, d.rear_hand, float(d.dir_sign), false, crouching, alpha)
 
-	# 4. Indikator status angkat / "SIAP!" melayang tinggi di atas jengger
+	# 4. Indikator status di atas jengger: "SIAP!" / bar isi ulang (mutator) / "KOSONG [G]" (habis)
 	if not aiming:
 		return
 	var f := ThemeDB.fallback_font
 	var hud_y := (-32.0 if crouching else -44.0) if is_pitik else (-58.0 if not crouching else -44.0)
-	if not ready:
+	if not loaded:
+		if Progress.has_bazooka() and float(player.bazooka.cooldown) > 0.0:
+			# Sedang isi ulang roket berikutnya (mutator tak terbatas / stok tersisa)
+			var cd_k: float = 1.0 - float(player.bazooka.cooldown_ratio())
+			var bw_bar := 30.0
+			var br := Rect2(-bw_bar * 0.5, hud_y - 2.0, bw_bar, 4.0)
+			draw_rect(br.grow(1.0), Color(0.04, 0.05, 0.08, 0.90))
+			draw_rect(br, Color(0.14, 0.16, 0.22))
+			draw_rect(Rect2(br.position, Vector2(bw_bar * cd_k, br.size.y)), Color("ff9e44"))
+			draw_rect(br, Color(0.55, 0.50, 0.42, 0.85), false, 1.0)
+		else:
+			# Tabung kosong di mode biasa: beri tahu pemain tekan G / ganti senjata
+			var tag := Rect2(-28.0, hud_y - 6.0, 56.0, 11.0)
+			draw_rect(tag.grow(1.0), Color(0.04, 0.05, 0.08, 0.92))
+			draw_rect(tag, Color(0.16, 0.10, 0.10, 0.92))
+			draw_rect(tag, Color(0.75, 0.42, 0.36, 0.90), false, 1.0)
+			draw_string(f, Vector2(tag.position.x, tag.position.y + 8.5), "KOSONG [G]", HORIZONTAL_ALIGNMENT_CENTER, tag.size.x, 7, Color("ffb8a8"))
+	elif not ready:
 		var bw_bar := 28.0
 		var br := Rect2(-bw_bar * 0.5, hud_y - 2.0, bw_bar, 4.0)
 		draw_rect(br.grow(1.0), Color(0.04, 0.05, 0.08, 0.90))

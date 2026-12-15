@@ -21,6 +21,7 @@ var sfx_volume := 1.0
 var title_music := "start_game"
 var hit_fx := true   # hit-stop & gerak lambat (F11)
 var attack_cues := false   # bantuan tanda serangan musuh (pink/oranye/merah di atas kepala). Bawaan: mati
+var area_hazards_enabled := true   # saklar global rintangan mini map (berlaku di game utama & semua akun)
 var player_skin := "chicken"   # "chicken" | "zoro" | "leon"
 var bindings := {}   # aksi -> daftar event tersimpan (hanya aksi yang diubah pemain)
 ## Versi skema kontrol. v2: perisai = tahan klik kanan saja, pisau = C / Mouse 4 (dulu kanan = pisau, kiri+kanan = perisai).
@@ -48,6 +49,7 @@ func load_settings() -> void:
 	title_music = tm if tm in TITLE_MUSICS else "start_game"
 	hit_fx = bool(cf.get_value("display", "hit_fx", true))
 	attack_cues = bool(cf.get_value("display", "attack_cues", false))
+	area_hazards_enabled = bool(cf.get_value("gameplay", "area_hazards_enabled", true))
 	var sk := String(cf.get_value("appearance", "skin", "chicken"))
 	player_skin = sk if sk in SKINS else "chicken"
 
@@ -64,7 +66,16 @@ func save_settings() -> void:
 	cf.set_value("appearance", "skin", player_skin)
 	cf.set_value("display", "hit_fx", hit_fx)
 	cf.set_value("display", "attack_cues", attack_cues)
+	cf.set_value("gameplay", "area_hazards_enabled", area_hazards_enabled)
 	cf.save(save_path)
+
+## Cek apakah rintangan mini map aktif (global untuk semua mode & semua profil/akun).
+func is_area_hazard_enabled(_aid := "") -> bool:
+	return area_hazards_enabled
+
+func set_area_hazards_enabled(v: bool) -> void:
+	area_hazards_enabled = v
+	save_settings()
 
 func _valid(s: Array) -> bool:
 	if s.size() != 4:

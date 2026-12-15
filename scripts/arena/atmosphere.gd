@@ -40,44 +40,93 @@ var _lightning_near := true
 var _lightning_flash := 0.0
 var _thunder_delay := -1.0
 
-# Waktu & area (F10): target berubah pelan di jeda antar-wave
+# Waktu (berurutan: pagi->siang->sore->malam) & Cuaca (timer terpisah): semua di-lerp mulus ~3 detik!
 var _target_ambient := Color(0.66, 0.66, 0.78)
-var _lights_k := 1.0        # pengali energi lampu (siang = 0)
+var _lights_k := 1.0        # pengali energi lampu (siang = 0, malam = 0.92)
 var _target_lights := 1.0
-var rain_k := 1.0           # 0..1, hujan memudar masuk/keluar
-var _target_rain := 1.0
-var storm := true           # petir hanya saat malam badai
+var rain_k := 0.0           # 0..1, hujan memudar masuk/keluar
+var _target_rain := 0.0
+var day_k := 0.0            # 0 = malam, 1 = siang
+var _target_day := 0.0
+var morning_k := 0.0        # 0..1, cahaya pagi segar
+var _target_morning := 0.0
+var dusk_k := 0.0           # 0..1, cahaya sore/senja
+var _target_dusk := 0.0
+var fog_k := 0.0            # 0..1, kabut cuaca (mendung/gerimis/hujan/badai)
+var _target_fog := 0.0
+var _area_id := "kota"
+var storm := false          # petir hanya saat badai
 var _street_lights: Array[PointLight2D] = []
 
-## Terapkan profil waktu (GameConfig.TIME_OF_DAY) & area. instant = langsung tanpa transisi.
-func apply_time(td: Dictionary, area: Dictionary, day: float, instant := false) -> void:
-	_target_ambient = AreaProfile.safe_ambient(td.ambient)
-	_target_lights = float(td.lights)
-	_target_rain = 1.0 if bool(td.rain) else 0.0
-	storm = bool(td.storm)
+## Terapkan profil WAKTU (GameConfig.TIME_OF_DAY), CUACA (GameConfig.WEATHERS), & AREA secara terpisah.
+func apply_environment(td: Dictionary, wd: Dictionary, area: Dictionary, instant := false) -> void:
+	var base_amb: Color = td.ambient
+	var w_mul: Color = wd.get("ambient_mul", Color.WHITE)
+	_target_ambient = AreaProfile.safe_ambient(Color(base_amb.r * w_mul.r, base_amb.g * w_mul.g, base_amb.b * w_mul.b, 1.0))
+	_target_lights = clampf(float(td.lights) + (0.25 if float(wd.get("rain", 0.0)) > 0.4 else 0.0), 0.0, 1.0)
+	_target_rain = float(wd.get("rain", 0.0))
+	_target_day = float(td.get("day", 0.0))
+	_target_morning = float(td.get("morning", 0.0))
+	_target_dusk = float(td.get("dusk", 0.0))
+	_target_fog = float(wd.get("fog", 0.0))
+	_area_id = String(area.id)
+	storm = bool(wd.get("storm", false))
 	for d in _backdrops:
-		d.day_k = day
+		d.target_day_k = _target_day
+		d.target_morning_k = _target_morning
+		d.target_dusk_k = _target_dusk
+		d.target_rain_k = _target_rain
+		d.target_fog_k = _target_fog
 		d.area_sky = area.sky
-		d.area_id = String(area.id)
+		d.area_id = _area_id
+		if instant:
+			d.day_k = _target_day
+			d.morning_k = _target_morning
+			d.dusk_k = _target_dusk
+			d.rain_k = _target_rain
+			d.fog_k = _target_fog
 		d.queue_redraw()
+	var is_kota := _area_id == "kota"
+	for f in _fire_lights:
+		if is_instance_valid(f.node):
+			f.node.visible = is_kota
 	if instant:
 		_base_ambient = _target_ambient
 		_lights_k = _target_lights
 		rain_k = _target_rain
+		day_k = _target_day
+		morning_k = _target_morning
+		dusk_k = _target_dusk
+		fog_k = _target_fog
 		if is_instance_valid(_canvas_mod):
 			_canvas_mod.color = _base_ambient
 		for l in _street_lights:
 			if is_instance_valid(l):
-				l.energy = 0.75 * _lights_k
-	Sfx.set_rain(_target_rain > 0.0)
+				l.energy = (0.75 if _area_id == "kota" else 0.42) * _lights_k
+	Sfx.set_rain(_target_rain > 0.05)
+
+## Kompatibilitas pemanggil lama.
+func apply_time(td: Dictionary, area: Dictionary, _day: float, instant := false) -> void:
+	apply_environment(td, GameConfig.WEATHERS["cerah"], area, instant)
 
 func _step_time(delta: float) -> void:
-	var k := clampf(delta / 3.0, 0.0, 1.0)   # transisi ~3 detik
+	var k := clampf(delta / 2.8, 0.0, 1.0)   # transisi ~3 detik super halus
 	_base_ambient = _base_ambient.lerp(_target_ambient, k)
 	_lights_k = lerpf(_lights_k, _target_lights, k)
-	rain_k = move_toward(rain_k, _target_rain, delta / 3.0)
+	rain_k = move_toward(rain_k, _target_rain, delta / 3.2)
+	day_k = move_toward(day_k, _target_day, delta / 3.2)
+	morning_k = move_toward(morning_k, _target_morning, delta / 3.2)
+	dusk_k = move_toward(dusk_k, _target_dusk, delta / 3.2)
+	fog_k = move_toward(fog_k, _target_fog, delta / 3.2)
+	for d in _backdrops:
+		d.day_k = day_k
+		d.morning_k = morning_k
+		d.dusk_k = dusk_k
+		d.rain_k = rain_k
+		d.fog_k = fog_k
 	for l in _street_lights:
-		l.energy = 0.75 * _lights_k
+		if is_instance_valid(l):
+			l.energy = (0.75 if _area_id == "kota" else 0.42) * _lights_k
 
 func setup(p: Node2D, arena_width: float, floor_y: float, arena_node: Node = null) -> void:
 	player = p
@@ -376,8 +425,23 @@ func _step_embers(delta: float) -> void:
 		e["pos"] = Vector2(e["pos"]) + vel * delta
 		e["vel"] = vel
 
-# Gambar kobaran api, asap, bara, uap ventilasi, dan pantulan api di belakang pemain/musuh
+# Gambar kobaran api, asap, bara, uap ventilasi (khusus Jalan Kota) + kabut cuaca / kunang-kunang desa
 func _draw() -> void:
+	if fog_k > 0.04:
+		for i in 4:
+			var fx := fmod(_t * (10.0 + i * 3.0) + i * 330.0, _arena_w + 420.0) - 210.0
+			draw_rect(Rect2(fx, _floor_y - 36.0 + i * 7.0, 340.0, 26.0), Color(0.76, 0.82, 0.90, 0.065 * fog_k))
+	if _area_id == "pedesaan" and day_k < 0.65:
+		# Kunang-kunang kuning hangat berterbangan pelan di halaman desa Mbah Mulyono
+		var fa := clampf((0.65 - day_k) / 0.45, 0.0, 1.0)
+		for i in 16:
+			var px := fmod(float(i) * 83.0 + sin(_t * 0.7 + float(i) * 1.9) * 26.0, _arena_w)
+			var py := _floor_y - 24.0 - fmod(float(i) * 29.0, 110.0) + cos(_t * 1.2 + float(i) * 2.3) * 10.0
+			var tw := 0.35 + 0.65 * absf(sin(_t * 2.8 + float(i) * 1.7))
+			draw_circle(Vector2(px, py), 4.0, Color(1.0, 0.90, 0.38, 0.14 * fa * tw))
+			draw_rect(Rect2(px - 1.0, py - 1.0, 2.0, 2.0), Color(1.0, 0.96, 0.62, 0.85 * fa * tw))
+	if _area_id != "kota":
+		return
 	# 1. Uap putih tipis naik dari lubang ventilasi jalanan kota
 	for vx in STEAM_VENTS:
 		draw_rect(Rect2(vx - 8, _floor_y + 1, 16, 3), Color("0a0c14"))

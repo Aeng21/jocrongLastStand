@@ -53,7 +53,7 @@ func _ready() -> void:
 
 	_aura = Node2D.new()
 	_aura.z_as_relative = false
-	_aura.z_index = -2   # benar-benar di belakang tubuh ayam (Visual z=0)
+	_aura.z_index = 1   # di depan Merchant/tiang (z=0), tapi tetap di belakang tubuh ayam (Player z=2)
 	_aura.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	add_child(_aura)
 	_aura.draw.connect(_draw_aura)
@@ -169,7 +169,7 @@ void fragment() {
 
 	_back_layer = Node2D.new()
 	_back_layer.z_as_relative = false
-	_back_layer.z_index = -1   # di depan aura (-2), benar-benar di BELAKANG tubuh ayam (Visual z=0)
+	_back_layer.z_index = 1   # di depan aura & Merchant/tiang (z=0), benar-benar di BELAKANG tubuh ayam (Player z=2)
 	_back_layer.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	add_child(_back_layer)
 	_back_layer.draw.connect(_draw_back_layer)

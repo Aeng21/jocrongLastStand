@@ -327,17 +327,27 @@ func _draw_wave() -> void:
 		_text(Vector2(206, 24), "TUTORIAL", 12, CYAN, 228.0, HORIZONTAL_ALIGNMENT_CENTER)
 		return
 	var is_inter: bool = waves.phase == "intermission"
-	var nxt: int = waves.wave + 1
-	var is_boss_next: bool = is_inter and waves.is_boss_wave(nxt)
-	var accent := CRIMSON if is_boss_next else GOLD
+	# Nama wave tetap di wave lama selama jeda, lalu LANGSUNG berganti ke wave baru begitu tirai transisi
+	# dibuka & Jocrong mulai berjalan masuk dari sisi kiri (tanpa menunggu animasi jalan selesai).
+	var enter_w: int = int(waves.host.get("entering_wave")) if (waves.host != null and waves.host.get("entering_wave") != null) else 0
+	var entering := is_inter and enter_w > 0
+	var shown_w: int = enter_w if entering else maxi(int(waves.wave), 1)
+	var is_boss_now: bool = (not is_inter or entering) and waves.is_boss_wave(shown_w)
+	var accent := CRIMSON if is_boss_now else GOLD
 	_panel(Rect2(206, 6, 228, 30), accent)
 	if is_inter:
-		var title := "BOSS FINAL" if waves.is_final_wave(nxt) else "%s %d" % ["BOSS WAVE" if is_boss_next else "WAVE", nxt]
-		_text(Vector2(206, 20), title, 12, Color("ff8085") if is_boss_next else Color.WHITE, 228.0, HORIZONTAL_ALIGNMENT_CENTER)
+		var title := "BOSS FINAL" if waves.is_final_wave(shown_w) else ("%s %d" % ["BOSS WAVE" if is_boss_now else "WAVE", shown_w])
+		_text(Vector2(206, 20), title, 12, Color("ff8085") if is_boss_now else Color.WHITE, 228.0, HORIZONTAL_ALIGNMENT_CENTER)
 		var blink := 0.68 + 0.32 * sin(Time.get_ticks_msec() / 220.0)
-		_text(Vector2(206, 32), "Tekan [%s] untuk mulai" % Settings.action_text("next_wave"), 8, Color(GOLD, blink), 228.0, HORIZONTAL_ALIGNMENT_CENTER)
+		var prompt_txt := "Tekan [%s] untuk mulai" % Settings.action_text("next_wave")
+		if entering:
+			prompt_txt = "Bersiap menghadapi musuh..."
+		elif Progress.mode == "campaign":
+			prompt_txt = "Bersiap menghadapi musuh..." if (waves.wave <= 0 and Progress.start_wave <= 1) else "Jalan ke kanan layar → untuk lanjut"
+		_text(Vector2(206, 32), prompt_txt, 8, Color(GOLD, blink), 228.0, HORIZONTAL_ALIGNMENT_CENTER)
 	else:
-		_text(Vector2(206, 20), "BOSS FINAL" if waves.is_final_wave(waves.wave) else "WAVE %d" % waves.wave, 12, Color.WHITE, 228.0, HORIZONTAL_ALIGNMENT_CENTER)
+		var fight_title := "BOSS FINAL" if waves.is_final_wave(shown_w) else ("%s %d" % ["BOSS WAVE" if is_boss_now else "WAVE", shown_w])
+		_text(Vector2(206, 20), fight_title, 12, Color("ff8085") if is_boss_now else Color.WHITE, 228.0, HORIZONTAL_ALIGNMENT_CENTER)
 		_text(Vector2(206, 32), "Sisa musuh: %d" % waves.remaining(), 8, Color("a6b4c8"), 228.0, HORIZONTAL_ALIGNMENT_CENTER)
 
 # ---------- uang ----------

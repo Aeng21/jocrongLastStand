@@ -22,21 +22,12 @@ const ARENA_STATE := preload("res://scripts/arena/arena_state.gd")
 const WIDTH := 1280   # sama dengan GameConfig.ARENA_W
 const HEIGHT := 360
 const FLOOR_Y := 320
-const MERCHANT_X := 456.0   # zona terbuka bebas platform (celah x=372..540)
+const MERCHANT_X := 824.0   # sisi kanan arena, zona terbuka bebas platform (celah x=752..896)
+const ENEMY_PROJ := preload("res://scripts/projectiles/enemy_projectile.gd")
 
-# Lompatan pemain setinggi ~65px, jadi tiap tingkat naik maksimal ~45px.
-# Tangga 3 tingkat di kiri & kanan: lantai(320) -> 275 -> 235 -> 195, tiap tingkat bertumpuk 24px
-# supaya bisa dilompati langsung. Tengah: 2 tingkat. Platform ada di layer 16 (bisa ditembus).
-const PLATFORMS := [
-	Rect2(60, 275, 120, 8),
-	Rect2(156, 235, 120, 8),
-	Rect2(252, 195, 120, 8),
-	Rect2(540, 275, 200, 8),
-	Rect2(580, 235, 120, 8),
-	Rect2(908, 195, 120, 8),
-	Rect2(1004, 235, 120, 8),
-	Rect2(1100, 275, 120, 8),
-]
+# Denah platform dinamis per map (diperbarui lewat rebuild_platforms saat pindah map).
+# Lompatan pemain ~65px -> tiap tingkat naik <= 45px & celah Merchant selalu bebas!
+var PLATFORMS: Array[Rect2] = []
 
 @onready var player = $Player
 @onready var hud = $HUD
@@ -45,6 +36,9 @@ var waves
 var merchant: Node2D = null
 var hazards
 var pause_menu: CanvasLayer = null
+var _plat_body: StaticBody2D = null
+var _left_wall_shape: CollisionShape2D = null
+var _right_wall_shape: CollisionShape2D = null
 var plat_shapes: Array[CollisionShape2D] = []
 var plat_down: Array[float] = []
 var _plat_debris: Array = []   # serpihan baja & percikan saat platform hancur
@@ -54,9 +48,24 @@ var _boss_beaten_wave := -1   # wave tempat boss terakhir benar-benar dikalahkan
 var atmosphere: Node2D
 var area_props: Node2D
 var area_id := "kota"
-var _time_key := ""
-var dev_area_override := ""   # Mode Develop (F3): paksa area tertentu ("" = ikut wave otomatis)
-var dev_time_override := ""   # Mode Develop (F3): paksa waktu/cuaca tertentu ("" = ikut wave otomatis)
+var current_time_id := ""
+var current_weather_id := ""
+var weather_left := 0.0
+var _env_key := ""
+var dev_area_override := ""      # Mode Develop (F3): paksa area tertentu ("" = ikut wave otomatis)
+var dev_time_override := ""      # Mode Develop (F3): paksa waktu tertentu ("" = berurutan pagi->siang->sore->malam)
+var dev_weather_override := ""   # Mode Develop (F3): paksa cuaca tertentu ("" = acak berdurasi)
+var _transitioning := false
+var _intro_played := false
+var entering_wave := 0   # >0 saat tirai sudah buka & Jocrong sedang berjalan masuk ke wave ini (HUD langsung ganti!)
+var _trans_rect: ColorRect = null
+var _trans_title: Label = null
+var _trans_sub: Label = null
+var _exit_hint_root: Control = null
+var _exit_hint_lbl: Label = null
+var _exit_hint_sub: Label = null
+var _exit_pulse := 0.0
+var _area_haz_t := 3.5
 
 ## Permukaan yang bisa diinjak (lantai + platform utuh) untuk navigasi musuh.
 func get_surfaces() -> Array:
@@ -147,53 +156,302 @@ func _ready() -> void:
 		_:
 			if Progress.retry_boss:   # "Coba lagi boss": jeda belanja tidak diulang
 				_spawn_merchant(false, true)
-				hud.show_message("COBA LAGI BOSS  —  WAVE %d\nTekan [%s] bila siap" % [Progress.start_wave, next], 4.0)
+				hud.show_message("COBA LAGI BOSS  —  WAVE %d\nJalan ke kanan layar → bila siap" % Progress.start_wave, 4.0)
 				Progress.retry_boss = false
 			else:
-				_spawn_merchant(Progress.start_wave > 1 or Progress.dev_mode, true)
+				_spawn_merchant(Progress.start_wave > 1, true)
 				if Progress.dev_mode:
-					hud.show_message("MODE DEVELOP (UJI COBA)\nTekan [F3] buka panel / spawn dummy  |  [%s] mulai wave" % next, 4.5)
-				elif Progress.start_wave > 1:   # lanjut dari checkpoint: belanja dulu, mulai wave dengan Spasi
-					hud.show_message("LANJUT DARI CHECKPOINT  [%s]\nTekan [%s] untuk memulai WAVE %d" % [Progress.difficulty_name(), next, Progress.start_wave], 4.0)
+					hud.show_message("MODE DEVELOP (UJI COBA)\nTekan [F3] buka panel / spawn dummy", 3.0)
+					if DisplayServer.get_name() != "headless" and Progress.start_wave <= 1:
+						_play_intro_walk_in.call_deferred()
+				elif Progress.start_wave > 1:   # lanjut dari checkpoint: belanja dulu, lalu jalan ke kanan
+					hud.show_message("LANJUT DARI CHECKPOINT  [%s]\nBelanja dulu, lalu jalan ke kanan layar → untuk WAVE %d" % [Progress.difficulty_name(), Progress.start_wave], 4.0)
 				else:
-					hud.show_message("Kesulitan: %s\nTekan [%s] untuk memulai WAVE 1" % [Progress.difficulty_name(), next], 4.0)
+					hud.show_message("Kesulitan: %s\nBersiap..." % Progress.difficulty_name(), 2.0)
+					if DisplayServer.get_name() != "headless":
+						_play_intro_walk_in.call_deferred()
+	_build_transition_ui()
 	if Progress.perk_pending and not Progress.perk_offer.is_empty():   # keluar saat layar perk terbuka
 		_open_perk_select.call_deferred()
 	update_area_time(true)
 	if area_id != "kota" and Progress.mode in ["campaign", "endless"]:
-		hud.show_message("AREA: %s\n%s" % [AreaProfile.area(AreaProfile.display_wave(waves)).name, hud.message.text], 4.0)
+		hud.show_message("AREA: %s\n%s" % [AreaProfile.area_by_id(area_id).name, hud.message.text], 4.0)
 
-## Mode Develop (F3): ganti latar tempat & cuaca/waktu secara instan untuk inspeksi visual.
-func set_dev_environment(a_id: String, t_id: String) -> void:
+## Mode Develop (F3): ganti latar tempat, waktu, & cuaca secara instan untuk inspeksi visual.
+func set_dev_environment(a_id: String, t_id: String, w_id := "") -> void:
 	dev_area_override = a_id
 	dev_time_override = t_id
-	_time_key = ""
+	dev_weather_override = w_id
+	_env_key = ""
 	update_area_time(true)
 
-## F10: area & waktu mengikuti nomor wave (atau override manual di Mode Develop F3).
-func update_area_time(instant := false) -> void:
-	var n := AreaProfile.display_wave(waves)
-	var a: Dictionary = AreaProfile.area(n)
+func _resolve_area_id(wave_n: int) -> String:
 	if Progress.dev_mode and dev_area_override != "":
-		for item in GameConfig.AREAS:
-			if String(item.id) == dev_area_override:
-				a = item
-				break
-	var tid := AreaProfile.time_id(n)
+		return dev_area_override
+	return AreaProfile.area_id_for_wave(wave_n)
+
+func _resolve_time_id(wave_n: int) -> String:
 	if Progress.dev_mode and dev_time_override != "" and GameConfig.TIME_OF_DAY.has(dev_time_override):
-		tid = dev_time_override
-	var key := "%s/%s" % [a.id, tid]
-	if key == _time_key:
-		return
-	_time_key = key
-	if String(a.id) != area_id:
-		area_id = String(a.id)
+		return dev_time_override
+	return AreaProfile.time_id(wave_n)
+
+func _resolve_weather_id() -> String:
+	if Progress.dev_mode and dev_weather_override != "" and GameConfig.WEATHERS.has(dev_weather_override):
+		return dev_weather_override
+	if Progress.mode == "tutorial":
+		return "cerah"
+	if current_weather_id == "" or not GameConfig.WEATHERS.has(current_weather_id):
+		current_weather_id = "cerah"
+		if weather_left <= 0.0:
+			weather_left = randf_range(45.0, 85.0)
+	return current_weather_id
+
+func _apply_environment(aid: String, tid: String, wid: String, instant: bool) -> void:
+	var a := AreaProfile.area_by_id(aid)
+	var td := AreaProfile.time_of_day(tid)
+	var wd := AreaProfile.weather_data(wid)
+	current_time_id = tid
+	current_weather_id = wid
+	_env_key = "%s/%s/%s" % [aid, tid, wid]
+	if aid != area_id or PLATFORMS.is_empty():
+		area_id = aid
+		rebuild_platforms(area_id)
 		if is_instance_valid(area_props):
 			area_props.set_area(area_id)
 		queue_redraw()
-	var day_k := 1.0 if tid == "siang" else (0.45 if tid == "senja" else 0.0)
 	if is_instance_valid(atmosphere):
-		atmosphere.apply_time(GameConfig.TIME_OF_DAY[tid], a, day_k, instant)
+		atmosphere.apply_environment(td, wd, a, instant)
+
+## F10: Waktu berurutan realistis per wave (pagi -> siang -> sore -> malam -> pagi),
+## sedangkan cuaca acak dengan durasi waktu nyata (~2-3 menit) yang bertahan lintas wave.
+func update_area_time(instant := false) -> void:
+	var n := AreaProfile.display_wave(waves)
+	var aid := _resolve_area_id(n)
+	var tid := _resolve_time_id(n)
+	var wid := _resolve_weather_id()
+	var key := "%s/%s/%s" % [aid, tid, wid]
+	if key == _env_key and not instant:
+		return
+	_apply_environment(aid, tid, wid, instant)
+
+## Hitung mundur durasi cuaca (waktu nyata). Saat habis, ganti ke cuaca acak baru secara mulus (~3 detik)
+## tanpa menunggu ganti wave; dan saat ganti wave sebelum timer habis, cuaca tetap berlanjut!
+func _step_weather(delta: float) -> void:
+	if _transitioning or Progress.mode == "tutorial" or player == null or player.health.dead:
+		return
+	if Progress.dev_mode and dev_weather_override != "":
+		return
+	if current_weather_id == "" or not GameConfig.WEATHERS.has(current_weather_id):
+		_resolve_weather_id()
+		return
+	weather_left -= delta
+	if weather_left <= 0.0:
+		var next_w := AreaProfile.roll_weather_id(current_weather_id)
+		weather_left = AreaProfile.roll_weather_duration(next_w)
+		_apply_environment(area_id, current_time_id if current_time_id != "" else _resolve_time_id(AreaProfile.display_wave(waves)), next_w, false)
+
+func _build_transition_ui() -> void:
+	var cl := CanvasLayer.new()
+	cl.name = "TransitionLayer"
+	cl.layer = 25
+	add_child(cl)
+	_trans_rect = ColorRect.new()
+	_trans_rect.color = Color(0.02, 0.02, 0.05, 0.0)
+	_trans_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_trans_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cl.add_child(_trans_rect)
+	var cen := CenterContainer.new()
+	cen.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cl.add_child(cen)
+	var vb := VBoxContainer.new()
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_theme_constant_override("separation", 3)
+	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cen.add_child(vb)
+	_trans_sub = UI.label(vb, "", 10, Color("ffd36b"))
+	_trans_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_trans_sub.modulate.a = 0.0
+	_trans_title = UI.label(vb, "", 20, Color("fff4d6"))
+	_trans_title.add_theme_font_override("font", UI.title_font())
+	_trans_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_trans_title.modulate.a = 0.0
+
+	# Penanda arcade "LANJUT ->" di tepi kanan viewport saat jeda wave
+	var hl := CanvasLayer.new()
+	hl.name = "ExitHintLayer"
+	hl.layer = 12
+	add_child(hl)
+	_exit_hint_root = Control.new()
+	_exit_hint_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_exit_hint_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_exit_hint_root.visible = false
+	hl.add_child(_exit_hint_root)
+	var box := PanelContainer.new()
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.position = Vector2(476.0, 142.0)
+	box.custom_minimum_size = Vector2(154.0, 42.0)
+	box.add_theme_stylebox_override("panel", UI._make_box(Color(0.05, 0.04, 0.08, 0.84), Color("ffd36b"), 1, 3, 6, 4))
+	_exit_hint_root.add_child(box)
+	var evb := VBoxContainer.new()
+	evb.alignment = BoxContainer.ALIGNMENT_CENTER
+	evb.add_theme_constant_override("separation", 1)
+	evb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(evb)
+	_exit_hint_lbl = UI.label(evb, "LANJUT  ▶▶", 11, Color("ffd36b"))
+	_exit_hint_lbl.add_theme_font_override("font", UI.title_font())
+	_exit_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_exit_hint_sub = UI.label(evb, "Jalan ke kanan layar", 8, Color("dce6f5"))
+	_exit_hint_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+func _exit_gate_open() -> bool:
+	if _transitioning or waves == null or player == null or player.health.dead:
+		return false
+	if waves.phase != "intermission":
+		return false
+	if not waves.auto_start_enabled or Progress.perk_pending:
+		return false
+	if Progress.mode in ["tutorial", "practice"]:
+		return false
+	if waves.wave <= 0 and Progress.start_wave <= 1 and not _intro_played:
+		return false   # game baru langsung main Wave 1 dulu; baru jalan ke kanan setelah wave selesai!
+	if waves._intermission_t < 1.2:
+		return false
+	return true
+
+## Animasi masuk dari balik layar kiri: dipakai di awal Wave 1 DAN tiap selesai pindah layar ke kanan!
+func _walk_enter_from_left(target_x := 155.0) -> void:
+	if not is_inside_tree() or player == null:
+		return
+	if is_instance_valid(_left_wall_shape):
+		_left_wall_shape.disabled = true
+	player.cutscene_locked = true
+	player.cutscene_walk = 1.05
+	var t_in := 0.0
+	while t_in < 1.8 and is_inside_tree() and player.global_position.x < target_x:
+		await get_tree().physics_frame
+		t_in += get_physics_process_delta_time()
+	if not is_inside_tree():
+		return
+	# Pastikan karakter berhenti rapi di dalam layar sebelum tembok kiri ditutup & kontrol dibuka
+	player.global_position = Vector2(maxf(player.global_position.x, target_x), minf(player.global_position.y, float(FLOOR_Y)))
+	player.cutscene_walk = 0.0
+	player.velocity.x = 0.0
+	player.cutscene_locked = false
+	if is_instance_valid(_left_wall_shape):
+		_left_wall_shape.disabled = false
+
+## Intro Wave 1 (Game Baru): karakter muncul berjalan dari balik layar kiri -> berhenti di posisi pas -> Wave 1 dimulai!
+func _play_intro_walk_in() -> void:
+	if _transitioning or not is_inside_tree() or waves == null or waves.wave != 0 or waves.phase != "intermission":
+		return
+	_transitioning = true
+	if is_instance_valid(_left_wall_shape):
+		_left_wall_shape.disabled = true
+	player.cutscene_locked = true
+	player.cutscene_walk = 0.0
+	player.global_position = Vector2(-28.0, float(FLOOR_Y))
+	player.velocity = Vector2.ZERO
+	if player.camera != null:
+		player.camera.reset_smoothing()
+	await get_tree().create_timer(0.18, false).timeout
+	if not is_inside_tree():
+		return
+	await _walk_enter_from_left(155.0)
+	if not is_inside_tree():
+		return
+	_transitioning = false
+	_intro_played = true
+	if waves.phase == "intermission" and waves.wave == 0:
+		waves.start_next_wave()
+
+## Sekuens pindah tempat mulus: Jocrong jalan menghilang ke sisi kanan -> tirai gelap (+ judul area baru)
+## -> tukar map/platform/cuaca di balik layar -> tirai buka -> Jocrong jalan masuk dari balik layar kiri -> mulai wave!
+func _begin_walk_transition() -> void:
+	if _transitioning:
+		return
+	_transitioning = true
+	if is_instance_valid(_exit_hint_root):
+		_exit_hint_root.visible = false
+	if is_instance_valid(merchant) and Progress.mode != "endless":
+		merchant.set_open(false)
+	if is_instance_valid(hazards):
+		hazards.clear()
+	var next_w: int = int(waves.wave) + 1
+	var next_aid := _resolve_area_id(next_w)
+	var changing_map := next_aid != area_id
+	var next_area := AreaProfile.area_by_id(next_aid)
+	var next_tid := _resolve_time_id(next_w)
+	var keep_wid := _resolve_weather_id()
+
+	if DisplayServer.get_name() == "headless":
+		_apply_environment(next_aid, next_tid, keep_wid, true)
+		player.global_position = Vector2(150.0, float(FLOOR_Y))
+		player.velocity = Vector2.ZERO
+		if is_instance_valid(_right_wall_shape):
+			_right_wall_shape.disabled = false
+		_transitioning = false
+		waves.start_next_wave()
+		return
+
+	# 1. Jocrong berjalan terus ke kanan sampai menghilang di balik tepi layar
+	player.cutscene_locked = true
+	player.cutscene_walk = 1.25
+	var t_walk := 0.0
+	while t_walk < 0.65 and is_inside_tree() and player.global_position.x < float(WIDTH) + 46.0:
+		await get_tree().physics_frame
+		t_walk += get_physics_process_delta_time()
+	if not is_inside_tree():
+		return
+	player.cutscene_walk = 0.0
+	player.velocity = Vector2.ZERO
+
+	# 2. Tirai gelap menutup mulus (+ judul area bila pindah map)
+	if changing_map:
+		_trans_sub.text = "BOSS FINAL" if next_aid == "pedesaan" else "AREA BARU"
+		_trans_title.text = String(next_area.name).to_upper()
+	else:
+		_trans_sub.text = ""
+		_trans_title.text = ""
+	var tw_in := create_tween()
+	tw_in.tween_property(_trans_rect, "color:a", 1.0, 0.28).set_ease(Tween.EASE_IN_OUT)
+	if changing_map:
+		tw_in.parallel().tween_property(_trans_sub, "modulate:a", 1.0, 0.24)
+		tw_in.parallel().tween_property(_trans_title, "modulate:a", 1.0, 0.24)
+	await tw_in.finished
+	if not is_inside_tree():
+		return
+
+	# 3. Di balik layar gelap: tukar map & platform dinamis; waktu maju berurutan, cuaca tetap sesuai timer!
+	entering_wave = next_w
+	_apply_environment(next_aid, next_tid, keep_wid, changing_map)
+	if is_instance_valid(_left_wall_shape):
+		_left_wall_shape.disabled = true   # buka tembok kiri sementara agar Jocrong bisa berjalan masuk dari kiri!
+	if is_instance_valid(_right_wall_shape):
+		_right_wall_shape.disabled = false
+	player.global_position = Vector2(-28.0, float(FLOOR_Y))
+	player.velocity = Vector2.ZERO
+	if player.camera != null:
+		player.camera.reset_smoothing()
+	if changing_map:
+		await get_tree().create_timer(0.52, false).timeout
+		if not is_inside_tree():
+			return
+
+	# 4. Tirai terbuka mulus, lalu Jocrong terlihat jelas berjalan masuk dari balik layar kiri ke dalam arena!
+	var tw_out := create_tween()
+	tw_out.tween_property(_trans_rect, "color:a", 0.0, 0.28).set_ease(Tween.EASE_OUT)
+	tw_out.parallel().tween_property(_trans_sub, "modulate:a", 0.0, 0.20)
+	tw_out.parallel().tween_property(_trans_title, "modulate:a", 0.0, 0.20)
+	await get_tree().create_timer(0.14, false).timeout
+	if not is_inside_tree():
+		return
+	await _walk_enter_from_left(150.0)
+	if not is_inside_tree():
+		return
+	entering_wave = 0
+	_transitioning = false
+	waves.start_next_wave()
 
 func _exit_tree() -> void:
 	Stats.flush()
@@ -201,6 +459,24 @@ func _exit_tree() -> void:
 
 func _process(delta: float) -> void:
 	var redraw := false
+	_exit_pulse += delta
+	# Buka gerbang sisi kanan & tampilkan panah LANJUT -> saat jeda wave siap dilanjut
+	var gate := _exit_gate_open()
+	if is_instance_valid(_right_wall_shape):
+		_right_wall_shape.disabled = gate or _transitioning
+	if is_instance_valid(_exit_hint_root):
+		_exit_hint_root.visible = gate
+		if gate:
+			var next_aid := _resolve_area_id(int(waves.wave) + 1)
+			var next_nm := String(AreaProfile.area_by_id(next_aid).name)
+			_exit_hint_lbl.text = "PINDAH AREA  ▶▶" if next_aid != area_id else "LANJUT WAVE  ▶▶"
+			_exit_hint_sub.text = ("Menuju: %s" % next_nm) if next_aid != area_id else "Jalan ke kanan layar →"
+			_exit_hint_root.modulate.a = 0.72 + 0.28 * absf(sin(_exit_pulse * 4.2))
+			redraw = true
+	if gate and player.global_position.x >= float(WIDTH) - 18.0:
+		_begin_walk_transition()
+	_step_weather(delta)
+	_step_area_hazard(delta)
 	for i in plat_down.size():
 		if plat_down[i] > 0.0:
 			redraw = true
@@ -230,6 +506,74 @@ func _process(delta: float) -> void:
 		_plat_debris = keep
 	if redraw:
 		queue_redraw()
+
+## Rintangan kecil khas tiap map (aktif HANYA saat bertarung, mulai map wave 11+ / non-tutorial).
+func _step_area_hazard(delta: float) -> void:
+	if _transitioning or waves == null or waves.phase != "fighting" or hazards == null:
+		return
+	if player == null or player.health.dead or Progress.mode == "tutorial":
+		return
+	if not GameConfig.AREA_HAZARDS.has(area_id):
+		return
+	if not Settings.is_area_hazard_enabled(area_id):
+		return
+	_area_haz_t -= delta
+	if _area_haz_t > 0.0:
+		return
+	var hc: Dictionary = GameConfig.AREA_HAZARDS[area_id]
+	_area_haz_t = float(hc.interval) * randf_range(0.88, 1.15)
+	var kind := String(hc.kind)
+	var dmg := float(hc.dmg) * Balance.enemy_dmg_mult
+	var warn := float(hc.warn)
+	var cnt := int(hc.get("count", 1))
+	var px := clampf(player.global_position.x, 90.0, float(WIDTH) - 90.0)
+	match kind:
+		"acid_drip":
+			for i in cnt:
+				var tx := clampf(px + randf_range(-170.0, 170.0), 70.0, float(WIDTH) - 70.0)
+				hazards.add_fire(tx, float(hc.w), warn, float(hc.burn), dmg, Color("8fd13a"))
+		"rockfall":
+			for i in cnt:
+				var tx := clampf(px + randf_range(-200.0, 200.0), 60.0, float(WIDTH) - 60.0)
+				var is_big := randf() < 0.42
+				hazards.add_rain(tx, warn + 0.22 * float(i), dmg * (1.25 if is_big else 1.0), "puing" if is_big else "batu")
+		"fire_vent":
+			for i in cnt:
+				var tx := clampf(px + (randf_range(-190.0, 190.0) if i == 0 else randf_range(-340.0, 340.0)), 70.0, float(WIDTH) - 70.0)
+				hazards.add_fire(tx, float(hc.w), warn, float(hc.burn), dmg, Color("ff6a2a"))
+		"lightning":
+			var tx := clampf(px + randf_range(-120.0, 120.0), 70.0, float(WIDTH) - 70.0)
+			hazards.add_blast(tx, warn, dmg, float(hc.w), 240.0, Color("7fdcff"))
+			if is_instance_valid(atmosphere):
+				atmosphere.trigger_lightning(false)
+		"searchlight":
+			var tx := clampf(px + randf_range(-80.0, 80.0), 70.0, float(WIDTH) - 70.0)
+			hazards.add_blast(tx, warn, dmg, float(hc.w), 180.0, Color("ffd36b"))
+		"sec_laser":
+			var lk: String = String(["head", "low", "vert"].pick_random())
+			hazards.add_laser(lk, px, warn, dmg)
+		"mirror_shard":
+			for i in cnt:
+				var side := -1.0 if i % 2 == 0 else 1.0
+				var sp := Vector2(clampf(px + side * randf_range(180.0, 290.0), 50.0, float(WIDTH) - 50.0), randf_range(120.0, 230.0))
+				var pr: Node2D = ENEMY_PROJ.new()
+				add_child(pr)
+				pr.global_position = sp
+				var ppos: Vector2 = player.global_position
+				var dir: Vector2 = (ppos + Vector2(0.0, -22.0) - sp).normalized()
+				pr.setup(dir, 165.0, dmg, true, "orb")
+				pr.skin = "pecahan_kaca"
+				Fx.ring(sp, Color("b86bff"))
+		"panel_shock":
+			for i in cnt:
+				var tx := clampf(px + randf_range(-180.0, 180.0), 70.0, float(WIDTH) - 70.0)
+				hazards.add_blast(tx, warn + 0.15 * float(i), dmg, float(hc.w), 120.0, Color("ff3a4a"))
+		"coconut_drop":
+			var tx := clampf(px + randf_range(-140.0, 140.0), 70.0, float(WIDTH) - 70.0)
+			hazards.add_rain(tx, warn, dmg, "kelapa")
+			if randf() < 0.42:
+				var fx := clampf(px + (180.0 if randf() < 0.5 else -180.0), 80.0, float(WIDTH) - 80.0)
+				hazards.add_fire(fx, float(hc.w), warn + 0.2, float(hc.burn), dmg * 0.65, Color("ff7a2a"))
 
 # ---------- platform bisa dihancurkan (dipakai boss) ----------
 ## Hancurkan platform terdekat dari x selama secs detik. Mengembalikan indeksnya.
@@ -305,9 +649,12 @@ func _on_wave_started(n: int, boss: bool) -> void:
 		hud.show_message("BOSS FINAL\n%s" % String(GameConfig.BOSS_NAMES.get(GameConfig.FINAL_BOSS.id, "")), 3.0)
 	else:
 		hud.show_message("BOSS WAVE %d" % n if boss else "WAVE %d" % n, 2.0)
-	update_area_time()
+	_area_haz_t = 3.5
+	update_area_time(false)
 
 func _on_wave_cleared(n: int) -> void:
+	if is_instance_valid(hazards):
+		hazards.clear()
 	var bonus := Balance.wave_bonus(n)
 	Progress.add_money(bonus)
 	Progress.full_heal_used = false   # HP penuh boleh dibeli lagi di jeda ini
@@ -315,7 +662,8 @@ func _on_wave_cleared(n: int) -> void:
 	if Progress.mode == "practice":
 		return
 	_spawn_merchant(true, false)
-	var msg := "WAVE %d CLEAR  +%s\nMerchant: [%s]   |   Siap lanjut: [%s]" % [n, Progress.rp(bonus), Settings.action_text("interact"), Settings.action_text("next_wave")]
+	var go_txt := "Jalan ke kanan layar → untuk lanjut" if Progress.mode == "campaign" else ("Siap lanjut: [%s] / jalan kanan →" % Settings.action_text("next_wave"))
+	var msg := "WAVE %d CLEAR  +%s\nMerchant: [%s]   |   %s" % [n, Progress.rp(bonus), Settings.action_text("interact"), go_txt]
 	var boss_wave: bool = n % 5 == 0 or waves.is_final_wave(n)
 	# Perk setelah tiap boss (kampanye & Endless): kartu diacak dulu dan ikut tersimpan di checkpoint
 	if boss_wave and _boss_beaten_wave == n and not waves.is_final_wave(n) and not Progress.dev_mode and Progress.mode in ["campaign", "endless"]:
@@ -324,13 +672,13 @@ func _on_wave_cleared(n: int) -> void:
 		Progress.save_checkpoint(n + 1, player)
 		Sfx.play("pickup", -2.0, 0.6)
 		msg = "CHECKPOINT  (wave %d tersimpan)\n" % (n + 1) + msg
-	var prev_area := area_id
-	update_area_time()
-	if area_id != prev_area:
-		msg = "AREA BARU — %s\n" % AreaProfile.area(n + 1).name + msg
+	# Jangan langsung loncat map saat boss baru mati — map baru dimuat mulus saat pemain berjalan ke kanan!
+	var next_aid := _resolve_area_id(n + 1)
+	if next_aid != area_id:
+		msg = "MENUJU AREA BARU — %s →\n" % AreaProfile.area_by_id(next_aid).name + msg
 	if Progress.mode == "endless":
-		msg = "WAVE %d CLEAR  +%s   ·   SKOR %d\nWave berikutnya mulai otomatis  |  [%s] = sekarang" % [n, Progress.rp(bonus), Progress.endless_score, Settings.action_text("next_wave")]
-	hud.show_message(msg, 4.0)
+		msg = "WAVE %d CLEAR  +%s   ·   SKOR %d\nWave berikutnya mulai otomatis  |  [%s] / jalan kanan →" % [n, Progress.rp(bonus), Progress.endless_score, Settings.action_text("next_wave")]
+	hud.show_message(msg, 4.5)
 	if Progress.perk_pending:
 		waves.auto_start_enabled = false
 		get_tree().create_timer(2.5, false).timeout.connect(_open_perk_select)
@@ -574,17 +922,34 @@ func _on_player_died() -> void:
 func _build_collision() -> void:
 	var body := StaticBody2D.new()
 	add_child(body)
-	_add_rect(body, Rect2(0, FLOOR_Y, WIDTH, 40), false)
-	_add_rect(body, Rect2(-20, 0, 20, HEIGHT + 40), false)
-	_add_rect(body, Rect2(WIDTH, 0, 20, HEIGHT + 40), false)
+	# Lantai diperpanjang 120px ke kiri & kanan agar karakter tidak jatuh ke jurang saat jalan keluar/masuk layar!
+	_add_rect(body, Rect2(-120, FLOOR_Y, WIDTH + 240, 40), false)
+	_left_wall_shape = _add_rect(body, Rect2(-20, 0, 20, HEIGHT + 40), false)
+	_right_wall_shape = _add_rect(body, Rect2(WIDTH, 0, 20, HEIGHT + 40), false)
 	# platform one-way di layer terpisah (16): peluru menembus, pemain bisa turun
-	var plat := StaticBody2D.new()
-	plat.collision_layer = 16
-	plat.collision_mask = 0
-	add_child(plat)
-	for r in PLATFORMS:
-		plat_shapes.append(_add_rect(plat, r, true))
-		plat_down.append(0.0)
+	_plat_body = StaticBody2D.new()
+	_plat_body.collision_layer = 16
+	_plat_body.collision_mask = 0
+	add_child(_plat_body)
+	rebuild_platforms(area_id)
+
+## Bangun ulang kolisi platform sesuai denah map `aid` (aman untuk lompatan & zona Merchant).
+func rebuild_platforms(aid: String) -> void:
+	PLATFORMS = AreaProfile.platforms_for(aid)
+	for s in plat_shapes:
+		if is_instance_valid(s):
+			s.queue_free()
+	plat_shapes.clear()
+	plat_down.clear()
+	_plat_debris.clear()
+	if _plat_body != null:
+		for r in PLATFORMS:
+			plat_shapes.append(_add_rect(_plat_body, r, true))
+			plat_down.append(0.0)
+	_surf_dirty = true
+	queue_redraw()
+	if is_instance_valid(area_props):
+		area_props.queue_redraw()
 
 func _add_rect(body: StaticBody2D, r: Rect2, one_way: bool) -> CollisionShape2D:
 	var cs := CollisionShape2D.new()
@@ -701,11 +1066,21 @@ func _draw() -> void:
 			draw_rect(Rect2(-sz.x * 0.5, -sz.y * 0.5, sz.x, 1.0), Color(0.42, 0.49, 0.64, a))
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-	# 6. Dinding pembatas kiri & kanan gedung beton kota
+	# 6. Dinding pembatas kiri & kanan (sisi kanan terbuka saat gerbang lanjut wave aktif!)
 	draw_rect(Rect2(-20, 0, 20, HEIGHT), Color("0d0f18"))
-	draw_rect(Rect2(WIDTH, 0, 20, HEIGHT), Color("0d0f18"))
 	draw_rect(Rect2(-2, 0, 3, FLOOR_Y), Color("283047"))
-	draw_rect(Rect2(WIDTH - 1, 0, 3, FLOOR_Y), Color("283047"))
+	if _exit_gate_open():
+		var ep := 0.55 + 0.45 * absf(sin(_exit_pulse * 5.0))
+		draw_rect(Rect2(WIDTH - 42, FLOOR_Y - 82, 42, 82), Color(1.0, 0.82, 0.36, 0.08 * ep))
+		for ci in 3:
+			var cx := float(WIDTH) - 36.0 + float(ci) * 11.0 + fmod(_exit_pulse * 22.0, 10.0)
+			var cy := float(FLOOR_Y) - 34.0
+			draw_polyline(PackedVector2Array([
+				Vector2(cx - 5.0, cy - 8.0), Vector2(cx + 2.0, cy), Vector2(cx - 5.0, cy + 8.0)
+			]), Color(1.0, 0.85, 0.38, (0.45 + 0.45 * ep)), 2.2)
+	else:
+		draw_rect(Rect2(WIDTH, 0, 20, HEIGHT), Color("0d0f18"))
+		draw_rect(Rect2(WIDTH - 1, 0, 3, FLOOR_Y), Color("283047"))
 
 func _draw_city_street_props() -> void:
 	# Barikade beton jalan (Jersey barriers) dengan strip bahaya usang

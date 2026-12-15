@@ -79,6 +79,16 @@ const SHARED := [["throw_grenade", "interact"], ["weapon_wheel", "next_wave"]]
 ## Pasangan aksi yang digabung jadi 1 baris di menu (selalu berubah bersamaan).
 const SYNCED := [["throw_grenade", "interact"], ["weapon_wheel", "next_wave"]]
 
+const CURSOR_IDLE_PATH := "res://assets/visuals/ui/cursors/cursor_drumstick_idle.png"
+const CURSOR_HOVER_PATH := "res://assets/visuals/ui/cursors/cursor_drumstick_hover.png"
+const CURSOR_CLICK_PATH := "res://assets/visuals/ui/cursors/cursor_drumstick_click.png"
+const CURSOR_HOTSPOT := Vector2(4, 4)
+
+var _cur_idle: Resource
+var _cur_hover: Resource
+var _cur_click: Resource
+var _cursor_pressed := false
+
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var actions := {}
@@ -91,6 +101,32 @@ func _ready() -> void:
 			InputMap.add_action(action)
 		for ev in default_events(action):
 			InputMap.action_add_event(action, ev)
+	_init_menu_cursors()
+
+func _init_menu_cursors() -> void:
+	_cur_idle = load(CURSOR_IDLE_PATH)
+	_cur_hover = load(CURSOR_HOVER_PATH)
+	_cur_click = load(CURSOR_CLICK_PATH)
+	_apply_menu_cursors(false)
+
+func _apply_menu_cursors(pressed: bool) -> void:
+	_cursor_pressed = pressed
+	if pressed and _cur_click != null:
+		Input.set_custom_mouse_cursor(_cur_click, Input.CURSOR_ARROW, CURSOR_HOTSPOT)
+		Input.set_custom_mouse_cursor(_cur_click, Input.CURSOR_POINTING_HAND, CURSOR_HOTSPOT)
+		return
+	if _cur_idle != null:
+		Input.set_custom_mouse_cursor(_cur_idle, Input.CURSOR_ARROW, CURSOR_HOTSPOT)
+	if _cur_hover != null:
+		Input.set_custom_mouse_cursor(_cur_hover, Input.CURSOR_POINTING_HAND, CURSOR_HOTSPOT)
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and not _cursor_pressed:
+				_apply_menu_cursors(true)
+		elif _cursor_pressed:
+			_apply_menu_cursors(false)
 
 ## Event bawaan sebuah aksi (tombol keyboard dulu, lalu tombol mouse).
 func default_events(action: String) -> Array:

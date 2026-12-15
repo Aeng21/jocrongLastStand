@@ -93,6 +93,7 @@ static func _attach_ui_sfx(ctrl: BaseButton, is_back := false) -> void:
 static func button(parent: Node, text: String, cb: Callable, size := 14) -> Button:
 	var b := Button.new()
 	b.text = text
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.add_theme_font_size_override("font_size", size)
 	_style_button(b)
 	var low := text.to_lower()
